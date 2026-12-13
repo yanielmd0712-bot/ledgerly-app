@@ -47,11 +47,12 @@ input,select,textarea{width:100%;box-sizing:border-box;font:inherit;padding:10px
 </style>
 </head>
 <body>
-<header><h1>Ledgerly</h1><div id="bkt" class="seg"></div><button id="gear" aria-label="Settings">⚙</button></header>
+<header><h1>Ledgerly</h1><div id="bkt" class="seg"></div><div style="display:flex;gap:8px"><button id="sync" aria-label="Cloud sync">☁</button><button id="gear" aria-label="Settings">⚙</button></div></header>
 <div id="pick"></div>
 <main><section id="stats"></section><section id="accts"></section><section id="list"></section></main>
 <button id="fab" class="p">+ Add</button>
 <div id="modal"><div class="box" id="box"></div></div>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" onerror="window.noOcr=1"></script>
 <script>
@@ -68,6 +69,7 @@ if(!S.books)S.books=[{id:'personal',name:'Personal'},{id:'business',name:'Busine
 let bk=S.books.some(b=>b.id===S.bk)?S.bk:S.books[0].id;
 const bookName=id=>(S.books.find(b=>b.id===id)||{name:id}).name;
 if(S.theme)document.documentElement.dataset.theme=S.theme;
+if(!S.dev)S.dev='d'+Math.random().toString(36).slice(2,10);
 const inB=id=>{const a=S.accts.find(x=>x.id===id);return !!a&&a.book===bk};
 const inBk=t=>t.tr?(inB(t.from)||inB(t.to)):inB(t.acct);
 function setBk(v){bk=v;S.bk=v;cur='all';save()}
@@ -75,7 +77,7 @@ let cur='all',per='m',mon=new Date().getFullYear()+'-'+String(new Date().getMont
 {const lt=S.tx.filter(t=>!t.del).reduce((m,t)=>t.date>m?t.date:m,'');if(lt)mon=lt.slice(0,7)}
 const an=id=>(S.accts.find(a=>a.id===id)||{}).name||'?';
 const balOf=a=>S.tx.filter(t=>!t.del).reduce((s,t)=>s+(t.tr?(t.to===a.id?t.amt:0)-(t.from===a.id?t.amt:0):t.acct===a.id?(t.exp?-t.amt:t.amt):0),+a.open||0);
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}render()};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}render();queueSync()};
 const $=id=>document.getElementById(id);
 const money=v=>'$'+Number(v).toFixed(2);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -230,7 +232,7 @@ function applySettings(){
 function removeAcct(id){
   if(S.accts.length<2){msg('Can’t remove','You need at least one account.');return}
   const a=S.accts.find(x=>x.id===id),n=S.tx.filter(t=>!t.del&&(t.acct===id||t.from===id||t.to===id)).length;
-  const fin=()=>{S.accts=S.accts.filter(x=>x.id!==id);if(cur===id)cur='all';save();settingsPage('accounts')},kill=()=>{S.tx.forEach(t=>{if(t.acct===id||t.from===id||t.to===id)t.del=1});fin()};
+  const fin=()=>{(S.gone=S.gone||{})[id]=Date.now();S.accts=S.accts.filter(x=>x.id!==id);if(cur===id)cur='all';save();settingsPage('accounts')},kill=()=>{S.tx.forEach(t=>{if(t.acct===id||t.from===id||t.to===id)t.del=1});fin()};
   if(!n)return fin();
   modal(`<h2>Remove “${esc(a.name)}”?</h2><div class="note">It has ${n} entries. Move them to another account, or delete them (transfers with this account are deleted too).</div><label>Move entries to</label><select id="mv">${S.accts.filter(x=>x.id!==id).map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><div class="acts"><button id="rc">Cancel</button><button id="rd">Delete entries</button><button class="p" id="rm">Move &amp; remove</button></div>`);
   $('rc').onclick=()=>settingsPage('accounts');$('rd').onclick=kill;
@@ -240,7 +242,7 @@ function removeCat(i){const c=S.cats[i];if(c==='Other'){msg('Can’t remove','�
 function settings(){
   const na=S.tx.filter(t=>t.rep&&!t.del).length,dk=(document.documentElement.dataset.theme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))==='dark';
   const row=(k,i,t,s)=>`<button class="mi" data-sp="${k}"><span>${i} <b>${t}</b><small class="mut">${s}</small></span><span>›</span></button>`;
-  modal(`<h2>Settings</h2><div class="col" style="margin-top:0">${row('accounts','🏦','Accounts &amp; books',S.accts.length+' accounts · '+S.books.length+' books')}${row('cats','🏷️','Categories &amp; budgets',S.cats.length+' categories')}${row('repeats','🔁','Repeating entries',na?na+' active':'None')}${row('security','🔒','Security',S.pin?'PIN on':'PIN off')}${row('data','💾','Data','Import &amp; backup')}<button class="mi" id="th"><span>${dk?'🌙':'☀️'} <b>Appearance</b><small class="mut">${dk?'Dark':'Light'} mode · tap to switch to ${dk?'light':'dark'}</small></span><span>⇄</span></button><button class="mi" disabled><span>👥 <b>Sharing with a partner</b><small class="mut">Coming with cloud sync</small></span></button></div><div class="acts"><button class="p" id="dn">Close</button></div>`);
+  modal(`<h2>Settings</h2><div class="col" style="margin-top:0">${row('accounts','🏦','Accounts &amp; books',S.accts.length+' accounts · '+S.books.length+' books')}${row('cats','🏷️','Categories &amp; budgets',S.cats.length+' categories')}${row('repeats','🔁','Repeating entries',na?na+' active':'None')}${row('security','🔒','Security',S.pin?'PIN on':'PIN off')}${row('sync','☁️','Cloud sync',S.sync?'Google Drive on':'Off')}${row('data','💾','Data','Import &amp; backup')}<button class="mi" id="th"><span>${dk?'🌙':'☀️'} <b>Appearance</b><small class="mut">${dk?'Dark':'Light'} mode · tap to switch to ${dk?'light':'dark'}</small></span><span>⇄</span></button><button class="mi" disabled><span>👥 <b>Sharing with a partner</b><small class="mut">Coming with cloud sync</small></span></button></div><div class="acts"><button class="p" id="dn">Close</button></div>`);
   $('dn').onclick=close;
   $('th').onclick=()=>{S.theme=dk?'light':'dark';document.documentElement.dataset.theme=S.theme;save();settings()};
   document.querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>settingsPage(b.dataset.sp));
@@ -279,6 +281,11 @@ function settingsPage(p,id){
     h=`<h2>Security</h2><label>PIN lock</label><div class="mut">${S.pin?'A PIN is set. Enter a new one to change it.':'No PIN is set.'}</div><div class="row" style="gap:8px;margin-top:6px"><input id="pn" type="password" inputmode="numeric" placeholder="${S.pin?'New PIN':'Choose a PIN (4+ digits)'}"><button id="sp">Set</button></div>${S.pin?'<div class="acts"><button id="rp">Remove PIN</button></div>':''}<div class="mut" id="st"></div>`;
     wire=()=>{$('sp').onclick=async()=>{const v=$('pn').value;if(v.length<4){$('st').textContent='PIN needs at least 4 digits.';return}S.pin=await sha(v);save();settingsPage('security')};
       if(S.pin)$('rp').onclick=()=>{S.pin=null;save();settingsPage('security')}};
+  }else if(p==='sync'){
+    const ok=location.origin===ORIGIN;
+    h=`<h2>Cloud sync</h2>${ok?'':`<div class="note">Cloud sync only works on <b>${ORIGIN}/ledgerly-app/</b>. You’re on ${esc(location.origin)}.</div>`}<div class="mut">Your data is kept in a hidden app-only folder in your own Google Drive. Ledgerly can’t see your other files, and nothing goes through any other server. Receipt photos aren’t synced.</div><div class="mut" style="margin-top:8px">Status: ${syncErr?'⚠️ '+esc(syncErr):S.sync?(S.last?'✓ Last synced '+esc(new Date(S.last).toLocaleString()):'Connected'):'Not connected'}</div><div class="col">${S.sync?'<button class="p" id="sn">Sync now</button><button id="sd">Disconnect</button>':`<button class="p" id="sc" ${ok?'':'disabled'}>Connect Google Drive</button>`}</div>`;
+    wire=()=>{if(S.sync){$('sn').onclick=async()=>{await syncNow(true);settingsPage('sync')};$('sd').onclick=()=>{S.sync=false;try{if(tok&&window.google)google.accounts.oauth2.revoke(tok,()=>{})}catch(e){}tok=null;syncErr='';persist();render();settingsPage('sync')}}
+      else $('sc').onclick=async()=>{S.sync=true;await syncNow(true);if(!S.last)S.sync=false;persist();settingsPage('sync')}};
   }else if(p==='data'){
     h=`<h2>Data</h2><label>Import from Money Manager (.xlsx backup)</label><input type="file" id="mm" accept=".xlsx,.xls"><div class="mut">Safe to re-import newer backups: entries already imported are skipped.</div>
     <label>Backup (copy this text to save, or paste a backup here and tap Import)</label><textarea id="bk" rows="5">${esc(JSON.stringify({tx:S.tx,accts:S.accts,cats:S.cats,books:S.books}))}</textarea><div class="mut">Receipt photos stay on this device and aren’t part of the backup text.</div><div class="acts"><button id="im">Import backup text</button></div><div class="mut" id="st"></div>`;
@@ -321,7 +328,7 @@ function balStep(add,na,cats,dup){
   modal(`<h2>Match your real balances</h2><div class="note">Money Manager backups don’t include starting balances. Type each account’s actual balance today (for credit cards, the amount you owe as a positive number). Ledgerly works out the opening balance so everything matches. Leave blank to start at 0.</div>${all.map(a=>`<div style="margin-bottom:10px"><b>${esc(a.name)}</b>${mf(`data-ab="${a.id}"`,'',a.kind==='credit'?'Amount you owe, e.g. 200':'Actual balance')}</div>`).join('')}<div class="acts"><button id="bc">Cancel</button><button class="p" id="bo">Import ${add.length}</button></div>`);
   $('bc').onclick=close;
   $('bo').onclick=()=>{
-    S.accts=all;S.tx.push(...add);cats.forEach(c=>{if(!S.cats.includes(c))S.cats.push(c)});
+    if(dropMain)(S.gone=S.gone||{}).a1=Date.now();S.accts=all;S.tx.push(...add);cats.forEach(c=>{if(!S.cats.includes(c))S.cats.push(c)});
     document.querySelectorAll('[data-ab]').forEach(el=>{const v0=calc(el.value),a=S.accts.find(x=>x.id===el.dataset.ab);if(a&&!isNaN(v0)){const v=a.kind==='credit'?-v0:v0;a.open=0;a.open=Math.round((v-balOf(a))*100)/100}});
     cur='all';per='m';mon=add.reduce((m,t)=>t.date>m?t.date:m,'').slice(0,7);
     save();msg('Imported',`${add.length} entries added, ${na.length} new accounts.${dup?' '+dup+' duplicates skipped.':''}`)}}
@@ -336,7 +343,7 @@ document.addEventListener('pointerdown',e=>{if(e.target.id==='asel')optText(e.ta
 document.addEventListener('focusin',e=>{if(e.target.id==='asel')optText(e.target,1)});
 document.addEventListener('focusout',e=>{if(e.target.id==='asel')optText(e.target,0)});
 function newBook(){modal(`<h2>New book</h2><div class="mut">A book keeps its own accounts, income and expenses (like Personal or Business).</div><label>Name</label><input id="nbn" placeholder="e.g. Rental property"><div class="acts"><button id="nbc">Cancel</button><button class="p" id="nbs">Create</button></div>`);$('nbc').onclick=close;$('nbs').onclick=()=>{const n=$('nbn').value.trim();if(!n)return;const id='b'+Date.now();S.books.push({id,name:n});close();setBk(id)}}
-function removeBook(id){if(S.books.length<2){msg('Can’t remove','You need at least one book.');return}const to=S.books.find(b=>b.id!==id).id;S.accts.forEach(a=>{if(a.book===id)a.book=to});S.books=S.books.filter(b=>b.id!==id);if(bk===id)bk=to;S.bk=bk;cur='all';save();settingsPage('accounts')}
+function removeBook(id){if(S.books.length<2){msg('Can’t remove','You need at least one book.');return}const to=S.books.find(b=>b.id!==id).id;S.accts.forEach(a=>{if(a.book===id)a.book=to});(S.gone=S.gone||{})[id]=Date.now();S.books=S.books.filter(b=>b.id!==id);if(bk===id)bk=to;S.bk=bk;cur='all';save();settingsPage('accounts')}
 function catList(k,c){
   const isE=k==='exp',sel=S.accts.find(a=>a.id===cur);
   const items=S.tx.filter(t=>!t.del&&!t.tr&&!!t.exp===isE&&t.cat===c&&(per==='all'||t.date.startsWith(mon))&&(cur==='all'?inB(t.acct):t.acct===cur)).sort((a,b)=>b.date.localeCompare(a.date)||(b.ts||0)-(a.ts||0));
@@ -361,6 +368,61 @@ function breakdown(k){
   document.querySelectorAll('[data-bkv]').forEach(b=>b.onclick=()=>{per=b.dataset.bkv;render();breakdown(k)});
   document.querySelectorAll('[data-bkm]').forEach(b=>b.onclick=()=>{const [y,m]=mon.split('-').map(Number),d=new Date(y,m-1+(+b.dataset.bkm),1);mon=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');render();breakdown(k)});
 }
+// ---- cloud sync (Google Drive hidden app folder)
+const CID='96272244243-kg88gb9nk0q73t0ivpdrt5roslamddqv.apps.googleusercontent.com',ORIGIN='https://yanielmd0712-bot.github.io',SCOPE='https://www.googleapis.com/auth/drive.appdata';
+let tok=null,tokExp=0,tc=null,pend=null,syncing=false,syncErr='',qt;
+const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const hs=s=>{let x=5381;for(let i=0;i<s.length;i++)x=(x*33^s.charCodeAt(i))>>>0;return x.toString(36)};
+const hh=o=>{const c=Object.assign({},o);delete c.upd;delete c.h;return hs(JSON.stringify(c))};
+const setSy=t=>{const b=$('sync');if(b){b.textContent=t;b.title=syncErr||(S.last?'Last sync '+new Date(S.last).toLocaleTimeString():'Cloud sync')}};
+function stamp(){
+  const first=S.sh===undefined,now=Date.now(),st=o=>{const x=hh(o);if(o.h===undefined){o.h=x;if(!o.upd)o.upd=now}else if(o.h!==x){o.h=x;o.upd=now}};
+  S.tx.forEach(o=>st(o));S.accts.forEach(o=>st(o));S.books.forEach(o=>st(o));
+  const sh=hs(JSON.stringify([S.cats,S.budgets]));
+  if(first){S.sh=sh;S.sver=(S.tx.length||Object.keys(S.budgets).length)?now:0}else if(sh!==S.sh){S.sh=sh;S.sver=now}
+}
+function mergeIn(r){
+  const g=S.gone=S.gone||{};Object.entries(r.gone||{}).forEach(([k,v])=>{if(v>(g[k]||0))g[k]=v});
+  const un=(a,b)=>{const m=new Map(a.map(x=>[x.id,x]));(b||[]).forEach(x=>{const o=m.get(x.id);if(!o||(x.upd||0)>(o.upd||0))m.set(x.id,x)});return [...m.values()]};
+  S.tx=un(S.tx,r.tx);S.accts=un(S.accts,r.accts).filter(a=>!g[a.id]);S.books=un(S.books,r.books).filter(b=>!g[b.id]);
+  if((r.sver||0)>(S.sver||0)&&r.cats){S.cats=r.cats;S.budgets=r.budgets||{};S.sver=r.sver;S.sh=hs(JSON.stringify([S.cats,S.budgets]))}
+}
+function fixUp(){
+  if(!S.books.length)S.books=[{id:'personal',name:'Personal'},{id:'business',name:'Business'}];
+  if(!S.accts.length)S.accts=[{id:'a1',name:'Main',type:'private',open:0,book:S.books[0].id}];
+  S.accts.forEach(a=>{if(!S.books.some(b=>b.id===a.book))a.book=S.books[0].id});
+  if(!S.books.some(b=>b.id===bk)){bk=S.books[0].id;S.bk=bk}
+  if(cur!=='all'&&!S.accts.some(a=>a.id===cur))cur='all';
+  if(!S.cats.length)S.cats=[...CATS];
+  S.tx.forEach(t=>{if(!t.tr&&t.cat&&!S.cats.includes(t.cat))S.cats.push(t.cat)});
+}
+function getToken(interactive){return new Promise((res,rej)=>{
+  if(tok&&Date.now()<tokExp-60000)return res(tok);
+  if(!window.google||!google.accounts)return rej('Google sign-in could not load. Open the app at its hosted address.');
+  if(!tc)tc=google.accounts.oauth2.initTokenClient({client_id:CID,scope:SCOPE,callback:r=>r.error?pend.rej(r.error):(tok=r.access_token,tokExp=Date.now()+r.expires_in*1000,pend.res(tok)),error_callback:e=>pend.rej(e&&e.type||'Sign-in was cancelled')});
+  pend={res,rej};tc.requestAccessToken({prompt:interactive?'':'none'})})}
+const dr=async(u,o={})=>{const r=await fetch('https://www.googleapis.com/'+u,Object.assign({},o,{headers:Object.assign({Authorization:'Bearer '+tok},o.headers||{})}));if(r.status===401)tok=null;if(!r.ok)throw new Error('Google Drive error '+r.status);return r};
+async function syncNow(interactive){
+  if(syncing)return;syncing=true;setSy('⟳');
+  try{
+    try{await getToken(interactive)}catch(e){throw interactive?e:'Tap ☁ to sync'}
+    const pr=!S.tx.length&&S.accts.length===1&&S.accts[0].id==='a1'&&!S.accts[0].open&&S.books.length===2&&!Object.keys(S.budgets).length&&S.cats.length===CATS.length;
+    if(pr){S.accts=[];S.books=[]}
+    stamp();
+    const q=await(await dr('drive/v3/files?spaces=appDataFolder&fields=files(id,name)&pageSize=100')).json(),mine='ledgerly-'+S.dev+'.json';let myId=null;
+    for(const f of q.files){if(f.name===mine){myId=f.id;continue}if(!/^ledgerly-.+\.json$/.test(f.name))continue;mergeIn(await(await dr('drive/v3/files/'+f.id+'?alt=media')).json())}
+    fixUp();
+    const body=JSON.stringify({v:1,tx:S.tx,accts:S.accts,books:S.books,cats:S.cats,budgets:S.budgets,sver:S.sver,gone:S.gone||{}});
+    if(myId)await dr('upload/drive/v3/files/'+myId+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json'},body});
+    else{const b='lgb'+Date.now();await dr('upload/drive/v3/files?uploadType=multipart',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body:`--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({name:mine,parents:['appDataFolder']})}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${b}--`})}
+    S.last=Date.now();syncErr='';
+  }catch(e){syncErr=typeof e==='string'?e:(e&&e.message)||'Sync failed'}
+  syncing=false;persist();setSy(syncErr?(syncErr.startsWith('Tap')?'☁!':'⚠️'):'☁');render();
+}
+function queueSync(){if(!S.sync||syncing)return;if(!tok||Date.now()>tokExp-60000){setSy('☁•');return}clearTimeout(qt);qt=setTimeout(()=>syncNow(false),4000)}
+$('sync').onclick=()=>{if(S.sync)syncNow(true);else settingsPage('sync')};
+window.addEventListener('load',()=>{if(S.sync)syncNow(false)});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.sync&&tok&&Date.now()<tokExp-60000)syncNow(false)});
 // ---- start (with optional PIN lock)
 function start(){runRepeats();render();if(!S.asked)welcome()}
 if(S.pin){modal(`<h2>Enter PIN</h2><input id="lk" type="password" inputmode="numeric" autofocus><div class="mut" id="le"></div><div class="acts"><button class="p" id="ul">Unlock</button></div>`);
