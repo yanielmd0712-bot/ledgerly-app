@@ -426,9 +426,13 @@ function settingsPage(p,id){
       $('xr').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{$('st').textContent='Restored '+importBackup(r.result)+' entries.'}catch(x){$('st').textContent='That doesn’t look like a Ledgerly backup file.'}};r.readAsText(f)}};
   }else if(p==='data'){
     h=`<h2>Data</h2><label>Import from Money Manager (.xlsx backup)</label><input type="file" id="mm" accept=".xlsx,.xls"><div class="mut">Safe to re-import newer backups: entries already imported are skipped.</div>
-    <label>Backup text (copy this to save, or paste a backup here and tap Import)</label><textarea id="bk" rows="5">${esc(JSON.stringify({tx:S.tx,accts:S.accts,cats:S.cats,books:S.books,groups:S.groups,budgets:S.budgets,useGroups:!!S.useGroups}))}</textarea><div class="mut">Receipt photos stay on this device and aren’t part of the backup.</div><div class="acts"><button id="im">Import backup text</button></div><div class="mut" id="st"></div>`;
+    <label>Backup text (copy this to save, or paste a backup here and tap Import)</label><textarea id="bk" rows="5">${esc(JSON.stringify({tx:S.tx,accts:S.accts,cats:S.cats,books:S.books,groups:S.groups,budgets:S.budgets,useGroups:!!S.useGroups}))}</textarea><div class="mut">Receipt photos stay on this device and aren’t part of the backup.</div><div class="acts"><button id="im">Import backup text</button></div><div class="mut" id="st"></div>
+    <label>Start over</label><div class="mut">Erases everything on this device: entries, accounts, settings, photos and partner links. Your Google Drive copy is untouched unless you pick the second option.</div><div class="col"><button id="wl">Erase this device and start over</button>${S.sync?'<button id="wc">Erase this device AND my Google Drive copy</button>':''}</div><div class="mut" id="wst"></div>`;
     wire=()=>{$('mm').onchange=e=>{if(e.target.files[0])importMM(e.target.files[0])};
-      $('im').onclick=()=>{try{$('st').textContent='Imported '+importBackup($('bk').value)+' entries.'}catch(e){$('st').textContent='That doesn’t look like a valid backup.'}}};
+      $('im').onclick=()=>{try{$('st').textContent='Imported '+importBackup($('bk').value)+' entries.'}catch(e){$('st').textContent='That doesn’t look like a valid backup.'}};
+      const arm=(id,txt,cloud)=>{const b=$(id);if(!b)return;let n=0;b.onclick=async()=>{if(!n){n=1;b.textContent='Tap again to erase for good';b.style.color='#dc2626';setTimeout(()=>{n=0;b.textContent=txt;b.style.color=''},6000);return}
+        b.disabled=true;$('wst').textContent='Erasing…';try{await wipeAll(cloud)}catch(e){$('wst').textContent='⚠️ '+(typeof e==='string'?e:(e&&e.message)||'Could not finish')+' Nothing was erased on this device.';b.disabled=false}}};
+      arm('wl','Erase this device and start over',false);arm('wc','Erase this device AND my Google Drive copy',true)};
   }
   screen(h,()=>{applySettings();p==='acct'?settingsPage('accounts'):p==='grp'?settingsPage('groups'):settings()},null,null,p+(id||''));
   wire();
@@ -506,7 +510,9 @@ function breakdown(k){
 }
 // ---- cloud sync (Google Drive hidden app folder)
 const CID='96272244243-kg88gb9nk0q73t0ivpdrt5roslamddqv.apps.googleusercontent.com',ORIGIN='https://yanielmd0712-bot.github.io',SCOPE='https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email';
-let tok=null,tokExp=0,tc=null,pend=null,syncing=false,syncErr='',qt;
+let tok=null,tokExp=0,tc=null,pend=null,syncing=false,syncErr='',qt,again=false;
+try{const o=JSON.parse(localStorage.getItem('lgtok')||'null');if(o&&o.e>Date.now()+120000){tok=o.t;tokExp=o.e}}catch(e){}
+const tokOk=()=>!!tok&&Date.now()<tokExp-60000;
 const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const hs=s=>{let x=5381;for(let i=0;i<s.length;i++)x=(x*33^s.charCodeAt(i))>>>0;return x.toString(36)};
 const hh=o=>{const c=Object.assign({},o);delete c.upd;delete c.h;return hs(JSON.stringify(c))};
@@ -537,9 +543,9 @@ function fixUp(){
 function getToken(interactive){return new Promise((res,rej)=>{
   if(tok&&Date.now()<tokExp-60000)return res(tok);
   if(!window.google||!google.accounts)return rej('Google sign-in could not load. Open the app at its hosted address.');
-  if(!tc)tc=google.accounts.oauth2.initTokenClient({client_id:CID,scope:SCOPE,callback:r=>r.error?pend.rej(r.error):(tok=r.access_token,tokExp=Date.now()+r.expires_in*1000,pend.res(tok)),error_callback:e=>pend.rej(e&&e.type||'Sign-in was cancelled')});
+  if(!tc)tc=google.accounts.oauth2.initTokenClient({client_id:CID,scope:SCOPE,callback:r=>r.error?pend.rej(r.error):(tok=r.access_token,tokExp=Date.now()+r.expires_in*1000,(()=>{try{localStorage.setItem('lgtok',JSON.stringify({t:tok,e:tokExp}))}catch(e){}})(),pend.res(tok)),error_callback:e=>pend.rej(e&&e.type||'Sign-in was cancelled')});
   pend={res,rej};tc.requestAccessToken({prompt:interactive?'':'none'})})}
-const dr=async(u,o={})=>{const r=await fetch('https://www.googleapis.com/'+u,Object.assign({},o,{headers:Object.assign({Authorization:'Bearer '+tok},o.headers||{})}));if(r.status===401)tok=null;if(!r.ok)throw new Error('Google Drive error '+r.status);return r};
+const dr=async(u,o={})=>{const r=await fetch('https://www.googleapis.com/'+u,Object.assign({},o,{headers:Object.assign({Authorization:'Bearer '+tok},o.headers||{})}));if(r.status===401){tok=null;try{localStorage.removeItem('lgtok')}catch(e){}}if(!r.ok)throw new Error('Google Drive error '+r.status);return r};
 async function syncNow(interactive){
   if(syncing)return;syncing=true;setSy('⟳');
   try{
@@ -556,12 +562,19 @@ async function syncNow(interactive){
     else{const b='lgb'+Date.now();await dr('upload/drive/v3/files?uploadType=multipart',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body:`--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({name:mine,parents:['appDataFolder']})}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${b}--`})}
     S.last=Date.now();syncErr='';
   }catch(e){syncErr=typeof e==='string'?e:(e&&e.message)||'Sync failed'}
-  syncing=false;persist();setSy(syncErr?(syncErr.startsWith('Tap')?'☁!':'⚠️'):'☁');render();if(interactive)toast(syncErr?'⚠️ '+syncErr:'✓ Synced with Google Drive');
+  syncing=false;persist();setSy(syncErr?(syncErr.startsWith('Tap')?'☁!':'⚠️'):'☁');banner();render();if(again){again=false;queueSync()}if(interactive)toast(syncErr?'⚠️ '+syncErr:'✓ Synced with Google Drive');
 }
-function queueSync(){if(!S.sync||syncing)return;if(!tok||Date.now()>tokExp-60000){setSy('☁•');return}clearTimeout(qt);qt=setTimeout(()=>syncNow(false),4000)}
+function queueSync(){if(!S.sync)return;if(syncing){again=true;return}if(!tokOk()){setSy('☁•');banner();return}clearTimeout(qt);qt=setTimeout(()=>syncNow(false),4000)}
+const linked=()=>S.sync&&S.links.some(l=>l.status==='linked'||l.status==='waiting');
+function banner(){let b=$('rcn');const need=S.sync&&!tokOk()&&(S.links.length>0||S.last);
+  if(!need){if(b)b.style.display='none';return}
+  if(!b){b=document.createElement('button');b.id='rcn';b.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:60;padding:10px 16px;border-radius:999px;border:0;background:#1d4ed8;color:#fff;font:600 14px system-ui;box-shadow:0 4px 14px rgba(0,0,0,.3)';b.onclick=()=>syncNow(true);document.body.appendChild(b)}
+  b.textContent=S.links.length?'☁ Tap to refresh shared accounts':'☁ Tap to sync';b.style.display='block'}
+setInterval(()=>{if(document.hidden)return;banner();if(linked()&&tokOk()&&!syncing)syncNow(false)},20000);
+let lastTry=0;document.addEventListener('pointerdown',()=>{if(!S.sync||tokOk()||syncing||Date.now()-lastTry<90000)return;lastTry=Date.now();syncNow(false)},true);
 $('sync').onclick=()=>{if(S.sync)syncNow(true);else settingsPage('sync')};
-window.addEventListener('load',()=>{if(S.sync)syncNow(false)});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.sync&&tok&&Date.now()<tokExp-60000)syncNow(false)});
+window.addEventListener('load',()=>{if(S.sync){syncNow(false);setTimeout(banner,1500)}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.sync){if(tokOk())syncNow(false);else banner()}});
 function cleanExpr(s){
   let o='';const op=c=>!!c&&'+-−×÷'.includes(c),sg=c=>c==='+'||c==='-'||c==='−';
   for(let c of String(s)){
@@ -634,7 +647,7 @@ async function mkFile(name,body,pub){const b='lgb'+Date.now()+Math.floor(Math.ra
   return {id:f.id,rk:f.resourceKey||''}}
 const putFile=(id,body)=>dr('upload/drive/v3/files/'+id+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json'},body});
 const delFile=id=>dr('drive/v3/files/'+id,{method:'DELETE'}).catch(()=>{});
-async function getPub(id,rk){if(!API_KEY)throw 'Partner sharing needs one more setup step (an API key).';const r=await fetch('https://www.googleapis.com/drive/v3/files/'+id+'?alt=media&key='+API_KEY,{headers:rk?{'X-Goog-Drive-Resource-Keys':id+'/'+rk}:{}});if(!r.ok)throw new Error('Could not read the shared file ('+r.status+')');return r.text()}
+async function getPub(id,rk){if(!API_KEY)throw 'Partner sharing needs one more setup step (an API key).';const r=await fetch('https://www.googleapis.com/drive/v3/files/'+id+'?alt=media&key='+API_KEY+'&_='+Date.now(),{cache:'no-store',headers:rk?{'X-Goog-Drive-Resource-Keys':id+'/'+rk}:{}});if(!r.ok)throw new Error('Could not read the shared file ('+r.status+')');return r.text()}
 async function myEmail(){const r=await dr('oauth2/v3/userinfo');return ((await r.json()).email||'').toLowerCase()}
 async function newInvite(name,email){
   email=String(email).trim().toLowerCase();if(!/^\S+@\S+\.\S+$/.test(email))throw 'Enter a valid email address.';
@@ -682,11 +695,22 @@ function mergeFor(L,j){
     if((r.upd||0)<=(o.upd||0))return;
     if(o.tr&&(r.from==='ext'||r.to==='ext')){['amt','date','mer','note','del','upd'].forEach(k=>{if(r[k]===undefined)delete o[k];else o[k]=r[k]});o.h=hh(o)}
     else{const n=Object.assign({},r);if(o.img)n.img=o.img;n.h=hh(n);S.tx[i]=n}})}
+function reid(a){const n='a'+uid();S.tx.forEach(t=>{if(t.acct===a.id)t.acct=n;if(t.from===a.id)t.from=n;if(t.to===a.id)t.to=n});if(cur===a.id)cur=n;a.id=n}
 async function partnerSync(){
+  S.accts.forEach(a=>{if(a.id==='a1'&&((a.shared&&Object.keys(a.shared).length)))reid(a)});
   for(const L of S.links){
     if(L.status==='invited'){if(Date.now()>L.exp&&L.inv){await delFile(L.inv);L.inv='';L.code=''}continue}
     try{const j=await dec(L.key,await getPub(L.theirs,L.theirsRk));if(L.status==='waiting'&&j.ack){L.status='linked';L.upd=Date.now()}if(L.status==='linked')mergeFor(L,j);linkErr[L.id]=''}catch(e){linkErr[L.id]=typeof e==='string'?e:(e&&e.message)||'Sync problem'}
     try{await putFile(L.mine,await enc(L.key,L.status==='linked'?buildFor(L):{v:1,email:S.me||'',ack:false,acc:[],tx:[]}))}catch(e){linkErr[L.id]=linkErr[L.id]||'Could not publish your side'}}}
+async function wipeAll(cloud){
+  if(cloud){await getToken(true);
+    for(const L of S.links){if(L.mine)await delFile(L.mine);if(L.inv)await delFile(L.inv)}
+    const q=await(await dr('drive/v3/files?spaces=appDataFolder&fields=files(id,name)&pageSize=100')).json();
+    for(const f of q.files)if(/^ledgerly-.+\.json$/.test(f.name))await dr('drive/v3/files/'+f.id,{method:'DELETE'})}
+  else if(S.links.length&&tokOk())for(const L of S.links){await delFile(L.mine);if(L.inv)await delFile(L.inv)}
+  try{if(tok&&window.google)google.accounts.oauth2.revoke(tok,()=>{})}catch(e){}
+  try{const ks=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k===KEY||k==='lgtok'||k.startsWith('lgimg_'))ks.push(k)}ks.forEach(k=>localStorage.removeItem(k))}catch(e){}
+  S.sync=false;location.reload()}
 // ---- start (with optional PIN lock)
 function start(){runRepeats();render();if(!S.asked)welcome()}
 if(S.pin){modal(`<h2>Enter PIN</h2><input id="lk" type="password" inputmode="numeric" autofocus><div class="mut" id="le"></div><div class="acts"><button class="p" id="ul">Unlock</button></div>`);
