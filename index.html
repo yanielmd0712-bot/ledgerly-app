@@ -163,11 +163,11 @@ function parse(text){
 }
 
 // ---- add flow
-function ask(){modal(`<h2>Do you have a receipt?</h2><div class="acts"><button id="no">No</button><button class="p" id="yes">Yes</button></div>`);
+function ask(){screen(`<h2>Do you have a receipt?</h2><div class="mut">A photo lets Ledgerly fill in the date and amount for you.</div><div class="acts"><button id="no">No</button><button class="p" id="yes">Yes</button></div>`,close,'‹ Cancel');
   $('no').onclick=()=>form(null);
-  $('yes').onclick=()=>modal(`<h2>Add your receipt</h2><div class="note">Take a photo or pick one from your gallery.</div><input type="file" id="f" accept="image/*"><div class="acts"><button id="skip">Skip</button></div>`)||($('skip').onclick=()=>form(null),$('f').onchange=async e=>{
+  $('yes').onclick=()=>screen(`<h2>Add your receipt</h2><div class="note">Take a photo or pick one from your gallery.</div><input type="file" id="f" accept="image/*"><div class="acts"><button id="skip">Skip</button></div>`,ask,'‹ Back')||($('skip').onclick=()=>form(null),$('f').onchange=async e=>{
     const file=e.target.files[0];if(!file)return;
-    modal('<h2>Reading receipt…</h2><div class="note">This happens on your device. Nothing is uploaded.</div>');
+    screen('<h2>Reading receipt…</h2><div class="note">This happens on your device. Nothing is uploaded.</div>',close,'‹ Cancel');
     try{if(!window.Tesseract)throw 0;const r=await Tesseract.recognize(file,'eng');form(parse(r.data.text),null,null,null,file)}
     catch(err){form(null,'Couldn’t read the receipt automatically here, so please fill it in by hand.',null,null,file)}});
 }
@@ -218,12 +218,12 @@ function cbx(id,items,sel,ph){const s=items.find(x=>x.id===sel);return `<div cla
 function wireCbx(id,get,allowNew,onCh){
   const t=$(id+'-t'),l=$(id+'-l'),v=$(id);
   const show=all=>{const items=get(),q=all?'':t.value.trim().toLowerCase(),m=items.filter(x=>!q||x.name.toLowerCase().includes(q)),ex=items.some(x=>x.name.toLowerCase()===t.value.trim().toLowerCase());
-    l.innerHTML=m.map(x=>`<div data-v="${esc(x.id)}">${esc(x.name)}${x.sub?` <small>· ${esc(x.sub)}</small>`:''}</div>`).join('')+(allowNew&&t.value.trim()&&!ex?`<div class="new" data-new="1">＋ Create “${esc(t.value.trim())}”</div>`:'');l.hidden=!l.innerHTML};
+    l.innerHTML=m.map(x=>`<div data-v="${esc(x.id)}">${esc(x.name)}${x.sub?` <small>· ${esc(x.sub)}</small>`:''}</div>`).join('')+(allowNew&&t.value.trim()&&!ex?`<div class="new" data-new="1">＋ Create “${esc(t.value.trim())}”</div>`:'');l.hidden=!l.innerHTML;if(!l.hidden)setTimeout(()=>l.scrollIntoView({block:'nearest'}),30)};
   t.oninput=()=>{v.value='';show(false);if(onCh)onCh()};
   t.onfocus=()=>show(!t.value.trim());
   document.querySelector('[data-cbt="'+id+'"]').onclick=()=>{if(l.hidden)show(true);else l.hidden=true};
-  l.onpointerdown=e=>{e.preventDefault();const d=e.target.closest('[data-v],[data-new]');if(!d)return;if(d.dataset.v!==undefined){const x=get().find(i=>i.id===d.dataset.v);if(x){v.value=x.id;t.value=x.name}}l.hidden=true;if(onCh)onCh()};
-  t.onblur=()=>setTimeout(()=>{l.hidden=true},150);
+  l.onmousedown=e=>e.preventDefault();l.onclick=e=>{const d=e.target.closest('[data-v],[data-new]');if(!d)return;if(d.dataset.v!==undefined){const x=get().find(i=>i.id===d.dataset.v);if(x){v.value=x.id;t.value=x.name}}l.hidden=true;if(onCh)onCh()};
+  t.onblur=()=>setTimeout(()=>{l.hidden=true},250);
 }
 const rsv=(id,items)=>{const t=$(id+'-t').value.trim(),v=$(id).value,x=items.find(i=>i.id===v&&i.name===t)||items.find(i=>i.name.toLowerCase()===t.toLowerCase());return x?{id:x.id}:t?{name:t}:{}};
 const nap=id=>`<div class="note" id="${id}-n" hidden><b>New account</b><label>Book</label><select id="${id}-nb">${S.books.map(b=>`<option value="${b.id}" ${b.id===bk?'selected':''}>${esc(b.name)}</option>`).join('')}</select>${S.useGroups&&S.groups.length?`<label>Group</label><select id="${id}-ng"><option value="">None</option>${GS().map(g=>`<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select>`:''}<label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="${id}-nk" style="width:auto"> Credit card</label><label>Opening balance (optional)</label>${mf(`id="${id}-no"`,'','0.00')}</div><div class="mut" id="${id}-bi"></div>`;
@@ -597,7 +597,7 @@ function wireSug(id){
   const t=$(id),l=$(id+'-l'),names=()=>{const c={};S.tx.forEach(x=>{if(!x.del&&x.mer)c[x.mer]=(c[x.mer]||0)+1});return Object.keys(c).sort((a,b)=>c[b]-c[a])};
   const show=()=>{const q=t.value.trim().toLowerCase();if(!q){l.hidden=true;return}const m=names().filter(n=>n.toLowerCase().includes(q)&&n.toLowerCase()!==q).sort((a,b)=>(b.toLowerCase().startsWith(q)?1:0)-(a.toLowerCase().startsWith(q)?1:0)).slice(0,6);l.innerHTML=m.map(n=>`<div data-v="${esc(n)}">${esc(n)}</div>`).join('');l.hidden=!m.length};
   t.oninput=show;t.onfocus=show;t.onblur=()=>setTimeout(()=>{l.hidden=true},150);
-  l.onpointerdown=e=>{e.preventDefault();const d=e.target.closest('[data-v]');if(d){t.value=d.dataset.v;l.hidden=true}}}
+  l.onmousedown=e=>e.preventDefault();l.onclick=e=>{const d=e.target.closest('[data-v]');if(d){t.value=d.dataset.v;l.hidden=true}}}
 let lastMv=null;
 function moveAcct(id,t,after){
   const a=S.accts.find(x=>x.id===id),mem=g=>S.accts.filter(x=>(x.grp||'')===g).sort((x,y)=>(x.gord||0)-(y.gord||0));let g,idx,list;
