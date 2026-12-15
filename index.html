@@ -450,11 +450,15 @@ function settingsPage(p,id){
   }else if(p==='data'){
     h=`<h2>Data</h2><label>Import from Money Manager (.xlsx backup)</label><input type="file" id="mm" accept=".xlsx,.xls"><div class="mut">Safe to re-import newer backups: entries already imported are skipped.</div>
     <label>Backup text (copy this to save, or paste a backup here and tap Import)</label><textarea id="bk" rows="5">${esc(JSON.stringify({tx:S.tx,accts:S.accts,cats:S.cats,books:S.books,groups:S.groups,budgets:S.budgets,useGroups:!!S.useGroups}))}</textarea><div class="mut">Receipt photos stay on this device and aren’t part of the backup.</div><div class="acts"><button id="im">Import backup text</button></div><div class="mut" id="st"></div>
-    <label>Start over</label><div class="mut">Erases everything on this device: entries, accounts, settings, photos and partner links. Your Google Drive copy is untouched unless you pick the second option.</div><div class="col"><button id="wl">Erase this device and start over</button>${S.sync?'<button id="wc">Erase this device AND my Google Drive copy</button>':''}</div><div class="mut" id="wst"></div>`;
+    <label>Start over</label><div class="mut">Erases everything on this device: entries, accounts, settings, photos and partner links. Your Google Drive copy is untouched unless you pick the second option.</div><div class="col"><button id="wl">Erase this device and start over</button>${S.sync?'<button id="wc">Erase this device AND my Google Drive copy</button>':''}</div><div class="mut" id="wst"></div><div class="col" style="margin-top:18px"><button id="dgb" style="opacity:.6;font-size:13px">Copy support info</button></div><div class="mut" id="dgs"></div>`;
     wire=()=>{$('mm').onchange=e=>{if(e.target.files[0])importMM(e.target.files[0])};
       $('im').onclick=()=>{try{$('st').textContent='Imported '+importBackup($('bk').value)+' entries.'}catch(e){$('st').textContent='That doesn’t look like a valid backup.'}};
       const arm=(id,txt,cloud)=>{const b=$(id);if(!b)return;let n=0;b.onclick=async()=>{if(!n){n=1;b.textContent='Tap again to erase for good';b.style.color='#dc2626';setTimeout(()=>{n=0;b.textContent=txt;b.style.color=''},6000);return}
         b.disabled=true;$('wst').textContent='Erasing…';try{await wipeAll(cloud)}catch(e){$('wst').textContent='⚠️ '+(typeof e==='string'?e:(e&&e.message)||'Could not finish')+' Nothing was erased on this device.';b.disabled=false}}};
+      $('dgb').onclick=async()=>{const lk=S.links.map(l=>{const g=lgOf(l);return {status:l.status,seq:g.seq,b:g.b,rseq:g.rseq,gen:String(g.gen||'').slice(-4),rgen:String(g.rgen||'').slice(-4),pend:!!g.dirty,evs:(g.ev||[]).length,err:linkErr[l.id]||''}});
+        let d=[];try{d=JSON.parse(localStorage.getItem('lgdiag')||'[]')}catch(e){}
+        const tx='Ledgerly '+BUILD+' | token '+(tokOk()?'ok':'none')+' | sync '+(S.sync?'on':'off')+' | last '+(S.last?new Date(S.last).toISOString():'-')+'\n'+JSON.stringify(lk)+'\n'+d.slice(-60).map(x=>new Date(x.t).toISOString().slice(11,19)+' '+x.y+' '+x.m).join('\n');
+        try{await navigator.clipboard.writeText(tx);$('dgs').textContent='Copied. Paste it into the chat.'}catch(e){$('dgs').textContent='Could not copy.';const ta=document.createElement('textarea');ta.value=tx;ta.rows=8;$('dgs').appendChild(ta)}};
       arm('wl','Erase this device and start over',false);arm('wc','Erase this device AND my Google Drive copy',true)};
   }
   screen(h,()=>{applySettings();p==='acct'?settingsPage('accounts'):p==='grp'?settingsPage('groups'):settings()},null,null,p+(id||''));
@@ -567,8 +571,12 @@ function getToken(interactive){return new Promise((res,rej)=>{
   if(tok&&Date.now()<tokExp-60000)return res(tok);
   if(!window.google||!google.accounts)return rej('Google sign-in could not load. Open the app at its hosted address.');
   if(!tc)tc=google.accounts.oauth2.initTokenClient({client_id:CID,scope:SCOPE,callback:r=>r.error?pend.rej(r.error):(tok=r.access_token,tokExp=Date.now()+r.expires_in*1000,(()=>{try{localStorage.setItem('lgtok',JSON.stringify({t:tok,e:tokExp}))}catch(e){}})(),pend.res(tok)),error_callback:e=>pend.rej(e&&e.type||'Sign-in was cancelled')});
-  pend={res,rej};tc.requestAccessToken({prompt:interactive?'':'none'})})}
-const dr=async(u,o={})=>{const r=await fetch('https://www.googleapis.com/'+u,Object.assign({},o,{headers:Object.assign({Authorization:'Bearer '+tok},o.headers||{})}));if(r.status===401){tok=null;try{localStorage.removeItem('lgtok')}catch(e){}}if(!r.ok)throw new Error('Google Drive error '+r.status);return r};
+  const to=setTimeout(()=>{dg('token','timed out');rej('Sign-in timed out')},30000);
+  pend={res:v=>{clearTimeout(to);res(v)},rej:e=>{clearTimeout(to);rej(e)}};tc.requestAccessToken({prompt:interactive?'':'none'})})}
+const BUILD='2026-12-15-r2';
+function fx(u,o,ms){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms||20000);return fetch(u,Object.assign({},o||{},{signal:c.signal})).finally(()=>clearTimeout(t))}
+function dg(type,msg){try{const a=JSON.parse(localStorage.getItem('lgdiag')||'[]');a.push({t:Date.now(),y:type,m:String(msg).slice(0,200)});localStorage.setItem('lgdiag',JSON.stringify(a.slice(-120)))}catch(e){}}
+const dr=async(u,o={})=>{const r=await fx('https://www.googleapis.com/'+u,Object.assign({},o,{headers:Object.assign({Authorization:'Bearer '+tok},o.headers||{})}),30000);if(r.status===401){tok=null;try{localStorage.removeItem('lgtok')}catch(e){}}if(!r.ok)throw new Error('Google Drive error '+r.status);return r};
 async function syncNow(interactive){
   if(syncing)return;syncing=true;lastRun=Date.now();setSy('⟳');
   try{
@@ -595,7 +603,6 @@ const linked=()=>S.sync&&S.links.some(l=>l.status==='linked'||l.status==='waitin
 function banner(){const b=$('rcn');if(!b)return;const need=S.sync&&!tokOk()&&(S.links.length>0||S.last);
   if(!need){b.style.display='none';return}
   b.onclick=()=>syncNow(true);b.textContent=S.links.length?'☁ Sync paused · tap to refresh shared accounts':'☁ Sync paused · tap to reconnect';b.style.display='block'}
-setInterval(partnerPoll,7000);
 setInterval(()=>{if(document.hidden)return;if(S.sync&&tok&&tokExp-Date.now()<300000&&!syncing&&!window.__rf){window.__rf=1;getToken(false).catch(()=>{}).finally(()=>{window.__rf=0})}banner()},20000);
 $('sync').onclick=()=>{if(S.sync)syncNow(true);else settingsPage('sync')};
 window.addEventListener('load',()=>{if(S.sync){syncNow(false);setTimeout(banner,1500)}});
@@ -672,7 +679,22 @@ async function mkFile(name,body,pub){const b='lgb'+Date.now()+Math.floor(Math.ra
   return {id:f.id,rk:f.resourceKey||''}}
 const putFile=(id,body)=>dr('upload/drive/v3/files/'+id+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json'},body});
 const delFile=id=>dr('drive/v3/files/'+id,{method:'DELETE'}).catch(()=>{});
-async function getPub(id,rk){if(!API_KEY)throw 'Partner sharing needs one more setup step (an API key).';const r=await fetch('https://www.googleapis.com/drive/v3/files/'+id+'?alt=media&key='+API_KEY+'&_='+Date.now(),{cache:'no-store',headers:rk?{'X-Goog-Drive-Resource-Keys':id+'/'+rk}:{}});if(!r.ok)throw new Error('Could not read the shared file ('+r.status+')');return r.text()}
+async function getPub(id,rk){if(!API_KEY)throw 'Partner sharing needs one more setup step (an API key).';const r=await fx('https://www.googleapis.com/drive/v3/files/'+id+'?alt=media&key='+API_KEY+'&_='+Date.now(),{cache:'no-store',headers:rk?{'X-Goog-Drive-Resource-Keys':id+'/'+rk}:{}});if(!r.ok)throw new Error('Could not read the shared file ('+r.status+')');return r.text()}
+const verSeen={};
+// Reads a partner's file, using Drive's file metadata (always fresh) to tell when the content has really changed and to detect stale cached copies.
+async function readFresh(id,rk,last){
+  const hd=rk?{'X-Goog-Drive-Resource-Keys':id+'/'+rk}:{};
+  const getMeta=async()=>{try{const m=await fx('https://www.googleapis.com/drive/v3/files/'+id+'?fields=version,size&key='+API_KEY+'&_='+Date.now(),{cache:'no-store',headers:hd});if(m.ok){const o=await m.json();return o&&o.version&&o.size!==undefined?o:null}dg('meta','status '+m.status)}catch(e){dg('meta',(e&&e.message)||e)}return null};
+  let meta=await getMeta(),t=null;
+  if(meta&&last!==undefined&&meta.version===verSeen[id])return null;
+  for(let i=0;i<5;i++){
+    t=await getPub(id,rk);
+    if(!meta)return t;
+    const sz=new TextEncoder().encode(t).length;
+    if(sz===+meta.size&&(t!==last||i>=2)){verSeen[id]=meta.version;return t}
+    dg('stale','try '+(i+1)+' size '+sz+' vs '+meta.size);
+    await new Promise(r=>setTimeout(r,1500));meta=await getMeta()||meta}
+  dg('stale','giving up, using latest copy');return t}
 async function myEmail(){const r=await dr('oauth2/v3/userinfo');return ((await r.json()).email||'').toLowerCase()}
 async function newInvite(name,email){
   email=String(email).trim().toLowerCase();if(!/^\S+@\S+\.\S+$/.test(email))throw 'Enter a valid email address.';
@@ -717,7 +739,8 @@ function mergeFor(L,j){
   (j.tx||[]).forEach(r=>{if(!(r.tr?(ok(r.from)||ok(r.to)):ok(r.acct)))return;
     const i=S.tx.findIndex(x=>x.id===r.id),o=S.tx[i];
     if(!o){r.h=hh(r);S.tx.push(r);return}
-    if((r.upd||0)<=(o.upd||0))return;
+    if((r.upd||0)<(o.upd||0))return;
+    if((r.upd||0)===(o.upd||0)&&hh(r)<=(o.h||hh(o)))return;
     if(o.tr&&(r.from==='ext'||r.to==='ext')){['amt','date','mer','note','del','upd'].forEach(k=>{if(r[k]===undefined)delete o[k];else o[k]=r[k]});o.h=hh(o)}
     else{const n=Object.assign({},r);if(o.img)n.img=o.img;n.h=hh(n);S.tx[i]=n}})}
 function reid(a){const n='a'+uid();S.tx.forEach(t=>{if(t.acct===a.id)t.acct=n;if(t.from===a.id)t.from=n;if(t.to===a.id)t.to=n});if(cur===a.id)cur=n;a.id=n}
@@ -738,6 +761,10 @@ async function publishLog0(L,force){
   if(L.status!=='linked')return false;
   S.accts.forEach(a=>{if(a.id==='a1'&&a.shared&&Object.keys(a.shared).length)reid(a)});
   stamp();const lg=lgOf(L),v=buildFor(L),vm=vmap(v),now=Date.now();let ch=false;
+  if(!lg.gen&&L.mine){try{const o=await dec(L.key,await getPub(L.mine,L.mineRk));
+    if(o&&o.v===2&&o.gen){const pv={};((o.base||{}).acc||[]).forEach(r=>pv['a'+r.id]=JSON.stringify(r));((o.base||{}).tx||[]).forEach(r=>pv['t'+r.id]=JSON.stringify(r));
+      (o.ev||[]).forEach(e=>{if(e.k==='a'||e.k==='t')pv[e.k+e.d.id]=JSON.stringify(e.d);else if(e.k==='ax')delete pv['a'+e.d.id]});
+      Object.assign(lg,{gen:o.gen,seq:o.seq,b:o.b,base:o.base,ev:o.ev||[],pv,rseq:-1,wrote:1});dg('adopt','continuing own log seq '+o.seq)}}catch(e){dg('adopt-err',(e&&e.message)||e)}}
   if(!lg.gen){Object.assign(lg,{gen:uid(),seq:0,b:0,base:{acc:v.acc,tx:v.tx},ev:[],pv:vm,rseq:-1});ch=true}
   else{
     const ev=[];
@@ -756,36 +783,44 @@ function applyLog(L,j){
   const lg=lgOf(L);
   const frozen=id=>{const a=S.accts.find(x=>x.id===id);if(a&&a.recv&&a.recv[L.id]){a.recv[L.id]='view';if(lg.pv)for(const k in lg.pv){if(k==='a'+id||(k[0]==='t'&&JSON.parse(lg.pv[k]).acct===id))delete lg.pv[k]}}};
   if(lg.rgen!==j.gen){lg.rgen=j.gen;lg.rseq=-1}
+  if(lg.rgen===j.gen&&lg.rseq>=0&&j.seq<lg.rseq){dg('stale','ignored older copy seq '+j.seq);return}
   const keys=new Set();let from=lg.rseq===undefined?-1:lg.rseq;
-  if(from<0||from<j.b){const b=j.base||{};mergeFor(L,{acc:b.acc||[],tx:b.tx||[]});(b.acc||[]).forEach(r=>keys.add('a'+r.id));(b.tx||[]).forEach(r=>keys.add('t'+r.id));from=j.b;const ids=new Set((b.acc||[]).map(r=>r.id));S.accts.forEach(a=>{if(!ids.has(a.id))frozen(a.id)})}
+  if(from<0||from<j.b){const b=j.base||{};try{mergeFor(L,{acc:b.acc||[],tx:b.tx||[]})}catch(x){dg('apply-err','snapshot: '+((x&&x.message)||x))}(b.acc||[]).forEach(r=>keys.add('a'+r.id));(b.tx||[]).forEach(r=>keys.add('t'+r.id));from=j.b;const ids=new Set((b.acc||[]).map(r=>r.id));S.accts.forEach(a=>{if(!ids.has(a.id))frozen(a.id)})}
   (j.ev||[]).filter(e=>e.n>from).sort((a,b)=>a.n-b.n).forEach(e=>{
+    try{
     if(e.k==='a'){mergeFor(L,{acc:[e.d]});keys.add('a'+e.d.id)}
     else if(e.k==='t'){mergeFor(L,{tx:[e.d]});keys.add('t'+e.d.id)}
     else if(e.k==='ax')frozen(e.d.id)
+    }catch(x){dg('apply-err','event '+e.n+' '+e.k+': '+((x&&x.message)||x))}
     lg.act.unshift({t:e.t,w:e.w,m:e.m})});
   lg.act=lg.act.slice(0,40);lg.rseq=j.seq;
   if(lg.pv){const vm=vmap(buildFor(L));keys.forEach(k=>{if(vm[k]!==undefined)lg.pv[k]=vm[k]})}
   lgSave(L)}
+let pollMs=10000,pollSince=0;
 async function partnerPoll(){
-  if(polling||syncing||document.hidden||!S.sync||!API_KEY)return;polling=true;let ch=false;
+  if(polling&&Date.now()-pollSince>60000){dg('poll','watchdog reset');polling=false}
+  if(polling||syncing||document.hidden||!S.sync||!API_KEY)return;polling=true;pollSince=Date.now();let ch=false,bad=false;
   let up=false;
   try{for(const L of S.links){if((L.status!=='linked'&&L.status!=='waiting')||!L.theirs)continue;
-    try{const t=await getPub(L.theirs,L.theirsRk);if(t===seen[L.id])continue;const j=await dec(L.key,t);
+    try{const t=await readFresh(L.theirs,L.theirsRk,seen[L.id]);if(t===null||t===seen[L.id])continue;const j=await dec(L.key,t);
       if(L.status==='waiting'){if(!j.ack)continue;L.status='linked';L.upd=Date.now();up=true}
-      applyLog(L,j);seen[L.id]=t;ch=true;linkErr[L.id]=''}catch(e){}}
+      applyLog(L,j);seen[L.id]=t;ch=true;linkErr[L.id]='';dg('read','ok seq '+(j.seq===undefined?'-':j.seq))}catch(e){bad=true;dg('read-err',(e&&e.message)||e);linkErr[L.id]=(e&&e.message)||String(e)}}
   }finally{polling=false}
+  pollMs=bad?Math.min(60000,pollMs*2):10000;
   if(ch){persist();render();if(tokOk()){queueSync();if(up)queueShare()}}}
+function pollLoop(){setTimeout(()=>{partnerPoll().catch(e=>dg('poll-err',(e&&e.message)||e)).finally(pollLoop)},pollMs)}
+pollLoop();
 let qsh,sharing=false,shareAgain=false;
-function queueShare(){if(!S.links.some(l=>l.status==='linked'))return;if(!tokOk()){banner();return}clearTimeout(qsh);qsh=setTimeout(shareNow,2000)}
+function queueShare(){if(!S.links.some(l=>l.status==='linked'))return;if(!tokOk()){banner();return}clearTimeout(qsh);qsh=setTimeout(shareNow,5000)}
 async function shareNow(){
   if(sharing||syncing){shareAgain=true;return}sharing=true;
-  try{for(const L of S.links)if(L.status==='linked'){try{await publishLog(L);linkErr[L.id]=''}catch(e){linkErr[L.id]='Could not publish your side'}}}finally{sharing=false}
+  try{for(const L of S.links)if(L.status==='linked'){try{const w=await publishLog(L);linkErr[L.id]='';if(w)dg('sent','ok seq '+lgOf(L).seq)}catch(e){dg('send-err',(e&&e.message)||e);linkErr[L.id]='Could not publish your side'}}}finally{sharing=false}
   persist();if(shareAgain){shareAgain=false;queueShare()}}
 async function partnerSync(){
   S.accts.forEach(a=>{if(a.id==='a1'&&((a.shared&&Object.keys(a.shared).length)))reid(a)});
   for(const L of S.links){
     if(L.status==='invited'){if(Date.now()>L.exp&&L.inv){await delFile(L.inv);L.inv='';L.code=''}continue}
-    try{const t=await getPub(L.theirs,L.theirsRk),j=await dec(L.key,t);seen[L.id]=t;if(L.status==='waiting'&&j.ack){L.status='linked';L.upd=Date.now()}if(L.status==='linked')applyLog(L,j);linkErr[L.id]=''}catch(e){linkErr[L.id]=typeof e==='string'?e:(e&&e.message)||'Sync problem'}
+    try{const t=await readFresh(L.theirs,L.theirsRk),j=await dec(L.key,t);seen[L.id]=t;if(L.status==='waiting'&&j.ack){L.status='linked';L.upd=Date.now()}if(L.status==='linked')applyLog(L,j);linkErr[L.id]=''}catch(e){dg('read-err','full sync: '+((e&&e.message)||e));linkErr[L.id]=typeof e==='string'?e:(e&&e.message)||'Sync problem'}
     try{if(L.status==='linked')await publishLog(L);else await putFile(L.mine,await enc(L.key,{v:1,email:S.me||'',ack:false,acc:[],tx:[]}))}catch(e){linkErr[L.id]=linkErr[L.id]||'Could not publish your side'}}}
 async function wipeAll(cloud){
   if(cloud){await getToken(true);
@@ -794,7 +829,7 @@ async function wipeAll(cloud){
     for(const f of q.files)if(/^ledgerly-.+\.json$/.test(f.name))await dr('drive/v3/files/'+f.id,{method:'DELETE'})}
   else if(S.links.length&&tokOk())for(const L of S.links){await delFile(L.mine);if(L.inv)await delFile(L.inv)}
   try{if(tok&&window.google)google.accounts.oauth2.revoke(tok,()=>{})}catch(e){}
-  try{const ks=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k===KEY||k==='lgtok'||k.startsWith('lgimg_')||k.startsWith('lglog_'))ks.push(k)}ks.forEach(k=>localStorage.removeItem(k))}catch(e){}
+  try{const ks=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k===KEY||k==='lgtok'||k.startsWith('lgimg_')||k.startsWith('lglog_')||k==='lgdiag'||k==='lgup')ks.push(k)}ks.forEach(k=>localStorage.removeItem(k))}catch(e){}
   S.sync=false;location.reload()}
 // ---- start (with optional PIN lock)
 function start(){runRepeats();render();if(!S.asked)welcome()}
