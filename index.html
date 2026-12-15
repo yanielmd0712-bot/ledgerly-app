@@ -88,13 +88,14 @@ let bk=S.books.some(b=>b.id===S.bk)?S.bk:S.books[0].id;
 const bookName=id=>(S.books.find(b=>b.id===id)||{name:id}).name;
 if(S.theme)document.documentElement.dataset.theme=S.theme;
 if(!S.groups)S.groups=[];
+if(!S.links)S.links=[];
 if(!S.dev)S.dev='d'+Math.random().toString(36).slice(2,10);
 const inB=id=>{const a=S.accts.find(x=>x.id===id);return !!a&&a.book===bk};
 const inBk=t=>t.tr?(inB(t.from)||inB(t.to)):inB(t.acct);
 function setBk(v){bk=v;S.bk=v;cur='all';save()}
 let cur='all',per='m',mon=new Date().getFullYear()+'-'+String(new Date().getMonth()+1).padStart(2,'0');
 {const lt=S.tx.filter(t=>!t.del).reduce((m,t)=>t.date>m?t.date:m,'');if(lt)mon=lt.slice(0,7)}
-const an=id=>(S.accts.find(a=>a.id===id)||{}).name||'?';
+const an=id=>id==='ext'?'Another account':(S.accts.find(a=>a.id===id)||{}).name||'?';
 const GS=()=>S.groups.slice().sort((a,b)=>(a.ord||0)-(b.ord||0));
 const eff=t=>(t.exp?-1:1)*(t.neg?-1:1)*t.amt;
 const balOf=a=>S.tx.filter(t=>!t.del).reduce((s,t)=>s+(t.tr?(t.to===a.id?t.amt:0)-(t.from===a.id?t.amt:0):t.acct===a.id?eff(t):0),+a.open||0);
@@ -131,9 +132,9 @@ function render(){
   let cats='';
   Object.entries(tot).sort((a,b)=>b[1]-a[1]).forEach(([c,v])=>{const b=per==='m'?S.budgets[c]:0,f=b>0?Math.max(0,Math.min(100,v/b*100)):0;
     cats+=`<div class="row"><span>${esc(c)}</span><span class="mut">${money(v)}${b>0?' / '+money(b):''}</span></div><div class="bar"><i class="${b>0&&v>b?'o':''}" style="width:${f}%"></i></div>`});
-  $('stats').innerHTML=nav+(sel?`<div class="mut" style="margin-bottom:8px">${tag[sel.type]||''}</div>`:'')+`<div class="sg">${cards}</div><div class="pa"><select id="asel" class="long" aria-label="Account"><option value="all" data-n="All ${esc(bookName(bk))} accounts" data-o="All ${esc(bookName(bk))} accounts · ${money(sumB(BA.filter(a=>!cc(a))))}">All ${esc(bookName(bk))} accounts</option>${BA.map(a=>`<option value="${a.id}" ${cur===a.id?'selected':''} data-n="${esc(a.name)}" data-o="${cc(a)?'💳 ':''}${esc(a.name)} · ${cc(a)?'owed '+money(-balOf(a)):money(balOf(a))}">${esc(a.name)}</option>`).join('')}</select></div>`+(cats?`<details style="margin-top:12px"><summary class="mut">Spending by category</summary><div style="margin-top:8px">${cats}</div></details>`:'');
+  $('stats').innerHTML=nav+(sel?`<div class="mut" style="margin-bottom:8px">${shareTag(sel)}</div>`:'')+`<div class="sg">${cards}</div><div class="pa"><select id="asel" class="long" aria-label="Account"><option value="all" data-n="All ${esc(bookName(bk))} accounts" data-o="All ${esc(bookName(bk))} accounts · ${money(sumB(BA.filter(a=>!cc(a))))}">All ${esc(bookName(bk))} accounts</option>${BA.map(a=>`<option value="${a.id}" ${cur===a.id?'selected':''} data-n="${esc(a.name)}" data-o="${cc(a)?'💳 ':''}${esc(a.name)} · ${cc(a)?'owed '+money(-balOf(a)):money(balOf(a))}">${esc(a.name)}</option>`).join('')}</select></div>`+(cats?`<details style="margin-top:12px"><summary class="mut">Spending by category</summary><div style="margin-top:8px">${cats}</div></details>`:'');
   const item=(a,l,v)=>`<button data-ac="${a}" class="ai ${cur===a?'on':''}"><span>${l}</span><small>${v}</small></button>`;
-  const aitem=a=>item(a.id,(cc(a)?'💳 ':'')+esc(a.name),({private:'🔒',edit:'👥',view:'👁'}[a.type]||'')+' '+(cc(a)?'owed '+money(-balOf(a)):money(balOf(a))));
+  const aitem=a=>item(a.id,(cc(a)?'💳 ':'')+esc(a.name),shareIcon(a)+' '+(cc(a)?'owed '+money(-balOf(a)):money(balOf(a))));
   let ah=item('all','All '+bookName(bk)+' accounts',money(sumB(BA.filter(a=>!cc(a)))));
   if(S.useGroups&&S.groups.length){
     const gs=[...GS().map(g=>({g,m:BA.filter(a=>a.grp===g.id)})),{g:{name:'Ungrouped'},m:BA.filter(a=>!a.grp||!S.groups.some(g=>g.id===a.grp))}].filter(x=>x.m.length);
@@ -194,6 +195,7 @@ function setImg(id,file,done){const r=new FileReader();r.onload=()=>{const im=ne
   try{localStorage.setItem(imgKey(id),c.toDataURL('image/jpeg',.7));const t=S.tx.find(x=>x.id===id);if(t){t.img=1;t.upd=Date.now()}save();done(1)}catch(e){done(0)}};im.onerror=()=>done(0);im.src=r.result};r.readAsDataURL(file)}
 function sheet(id){
   const t=S.tx.find(x=>x.id===id);if(!t)return;const im=getImg(id);
+  if(roT(t)){modal(`<h2>${esc(t.mer||(t.tr?'Transfer':t.cat))}</h2><div class="mut">${t.neg?'-':''}${money(t.amt)} · ${t.date}</div><div class="note" style="margin-top:10px">Read-only: this account is shared with you as view only.</div><div class="col"><button id="s-k">Close</button></div>`);$('s-k').onclick=close;return}
   modal(`<h2>${esc(t.mer||(t.tr?'Transfer':t.cat))}</h2><div class="mut">${t.neg?'-':''}${money(t.amt)} · ${t.date}${t.rep?' · 🔁 repeats '+FQ[t.rep.freq]:''}${t.src?' · 🔁 repeated entry':''}</div>${im?`<img src="${im}" alt="Receipt" style="width:100%;border-radius:8px;margin-top:10px">`:''}
   <div class="col"><button id="s-e">✏️ Edit</button><button id="s-c">⧉ Copy</button><button id="s-r">${t.rep?'⏹ Stop repeating':'🔁 Make repeating'}</button><button id="s-p">📷 ${im?'Replace':'Add'} receipt photo</button>${im?'<button id="s-x">Remove photo</button>':''}<button id="s-d">🗑 Delete</button><button id="s-k">Close</button></div><input type="file" id="s-f" accept="image/*" hidden><div class="mut" id="s-m"></div>`);
   $('s-k').onclick=close;
@@ -207,7 +209,11 @@ function sheet(id){
   if(im)$('s-x').onclick=()=>{try{localStorage.removeItem(imgKey(id))}catch(e){}delete t.img;save();sheet(id)};
   let armed=0;$('s-d').onclick=()=>{if(!armed){armed=1;$('s-d').textContent='Tap again to confirm delete';return}t.del=1;try{localStorage.removeItem(imgKey(id))}catch(e){}close();save()};
 }
-const AI=()=>S.accts.map(a=>({id:a.id,name:a.name,sub:bookName(a.book)+(a.kind==='credit'?' · credit card':'')}));
+const roA=id=>{const a=S.accts.find(x=>x.id===id),v=a&&a.recv?Object.values(a.recv):[];return v.length>0&&!v.includes('edit')};
+const roT=t=>t.tr?(roA(t.from)||roA(t.to)):roA(t.acct);
+const shareIcon=a=>a.recv&&Object.keys(a.recv).length?(roA(a.id)?'👁':'👥'):(a.shared&&Object.keys(a.shared).length?'👥':'🔒');
+const shareTag=a=>{if(a.recv&&Object.keys(a.recv).length)return roA(a.id)?'👁 Shared with you · view only':'👥 Shared with you · editable';const n=Object.keys(a.shared||{}).length;return n?'👥 Shared with '+n+(n>1?' people':' person'):'🔒 Private'};
+const AI=()=>S.accts.filter(a=>!roA(a.id)).map(a=>({id:a.id,name:a.name,sub:bookName(a.book)+(a.kind==='credit'?' · credit card':'')}));
 function cbx(id,items,sel,ph){const s=items.find(x=>x.id===sel);return `<div class="cb"><div class="row" style="gap:6px"><input id="${id}-t" autocomplete="off" placeholder="${ph}" value="${esc(s?s.name:'')}"><button type="button" data-cbt="${id}" aria-label="Show list">▾</button></div><div class="cl" id="${id}-l" hidden></div><input type="hidden" id="${id}" value="${esc(s?s.id:'')}"></div>`}
 function wireCbx(id,get,allowNew,onCh){
   const t=$(id+'-t'),l=$(id+'-l'),v=$(id);
@@ -223,8 +229,8 @@ const rsv=(id,items)=>{const t=$(id+'-t').value.trim(),v=$(id).value,x=items.fin
 const nap=id=>`<div class="note" id="${id}-n" hidden><b>New account</b><label>Book</label><select id="${id}-nb">${S.books.map(b=>`<option value="${b.id}" ${b.id===bk?'selected':''}>${esc(b.name)}</option>`).join('')}</select>${S.useGroups&&S.groups.length?`<label>Group</label><select id="${id}-ng"><option value="">None</option>${GS().map(g=>`<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select>`:''}<label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="${id}-nk" style="width:auto"> Credit card</label><label>Opening balance (optional)</label>${mf(`id="${id}-no"`,'','0.00')}</div><div class="mut" id="${id}-bi"></div>`;
 const accInfo=id=>{const r=rsv(id,AI()),a=r.id&&S.accts.find(x=>x.id===r.id);$(id+'-n').hidden=!(r.name);$(id+'-bi').textContent=a?'Book: '+bookName(a.book)+(a.kind==='credit'?' · credit card':''):''};
 function mkAcct(id){const r=rsv(id,AI());if(r.id)return r.id;const o=calc($(id+'-no').value),a={id:'a'+Date.now()+Math.floor(Math.random()*999),name:r.name,type:'private',book:$(id+'-nb').value,open:isNaN(o)?0:o};if($(id+'-nk').checked)a.kind='credit';const gs=$(id+'-ng');if(gs&&gs.value){a.grp=gs.value;a.gord=S.accts.filter(x=>x.grp===a.grp).length}S.accts.push(a);return a.id}
-function form(p,msg,t0,mode,photo){
-  let ph=photo;const v0=t0||{},ty0=v0.tr?'t':v0.exp===false?'i':'e',ed=mode==='edit';
+function form(p,msg,t0,mode,photo,ret){
+  const rt=ret||(mode==='rep'?'repeats':null);let ph=photo;const v0=t0||{},ty0=v0.tr?'t':v0.exp===false?'i':'e',ed=mode==='edit';
   const note=p?'<div class="note">Date and amount were filled from your receipt. Add the merchant and category yourself.</div>':(msg?`<div class="note">${msg}</div>`:'');
   const acc0=v0.acct||v0.from||(cur==='all'?(S.accts.find(a=>a.book===bk)||S.accts[0]).id:cur),ci=()=>S.cats.filter(c=>c!=='Other'||v0.cat==='Other').map(c=>({id:c,name:c}));
   const to0=v0.to||(S.accts.find(a=>a.id!==acc0&&a.book!==(S.accts.find(x=>x.id===acc0)||{}).book)||S.accts.find(a=>a.id!==acc0)||{}).id;
@@ -239,12 +245,12 @@ function form(p,msg,t0,mode,photo){
   <label>Date</label><input id="da" type="date" value="${(ed?v0.date:p&&p.date)||today()}">
   <label>Note (optional)</label><div class="nt"><input id="no" value="${esc(v0.note||'')}"><button type="button" id="nf-b" aria-label="Attach a photo"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button></div><input type="file" id="nf" accept="image/*" hidden><div class="mut" id="nf-s"></div>
   <label>Repeat</label><select id="rp">${[['','Doesn’t repeat'],['daily','Daily'],['weekly','Weekly'],['biweekly','Every 2 weeks'],['monthly','Monthly'],['yearly','Yearly']].map(([k,l])=>`<option value="${k}" ${(v0.rep&&v0.rep.freq||(mode==='rep'?'monthly':''))===k?'selected':''}>${l}</option>`).join('')}</select>
-  <div class="acts"><button id="cx">Cancel</button><button class="p" id="sv">Save</button></div>`,mode==='rep'?()=>settingsPage('repeats'):close,'‹ Cancel',{text:'Save',fn:()=>$('sv').click()});
+  <div class="acts"><button id="cx">Cancel</button><button class="p" id="sv">Save</button></div>`,rt?()=>settingsPage(rt):close,'‹ Cancel',{text:'Save',fn:()=>$('sv').click()});
   wireCbx('ac',AI,true,()=>accInfo('ac'));wireCbx('ac2',AI,true,()=>accInfo('ac2'));wireCbx('ca',ci,true);accInfo('ac');accInfo('ac2');wireSug('me');
   const ns=()=>{$('nf-s').innerHTML=ph?`Attached: ${esc(ph.name||'Receipt photo')} <button type="button" id="nf-x" style="padding:2px 8px">✕</button>`:(ed&&getImg(v0.id)?'A photo is already attached to this entry':'');if($('nf-x'))$('nf-x').onclick=()=>{ph=null;ns()}};
   $('nf-b').onclick=()=>$('nf').click();$('nf').onchange=e=>{if(e.target.files[0]){ph=e.target.files[0];ns()}};ns();
   const sync=()=>{const t=$('ty').value==='t';$('tw').style.display=t?'':'none';$('cw').style.display=t?'none':'';$('al').textContent=t?'From account':'Account'};
-  $('ty').onchange=sync;sync();$('cx').onclick=mode==='rep'?()=>settingsPage('repeats'):close;
+  $('ty').onchange=sync;sync();$('cx').onclick=rt?()=>settingsPage(rt):close;
   $('sv').onclick=()=>{const v=calc($('am').value);
     if(!(Math.abs(v)>0)){$('am').style.borderColor='var(--red)';return}
     const ty=$('ty').value,r1=rsv('ac',AI()),r2=ty==='t'?rsv('ac2',AI()):{id:1};
@@ -259,7 +265,7 @@ function form(p,msg,t0,mode,photo){
     else{const rc=rsv('ca',ci()),cat=rc.id||rc.name||'Other';if(!S.cats.includes(cat))S.cats.push(cat);Object.assign(o,{acct:f,exp:ty==='e',cat});if(neg)o.neg=1;else delete o.neg;delete o.tr;delete o.from;delete o.to}
     const fq=$('rp').value;if(!fq)delete o.rep;else if(!o.rep||o.rep.freq!==fq)o.rep={freq:fq,next:nextDate(o.date,fq,+o.date.slice(8)),day:+o.date.slice(8)};
     if(!ed)S.tx.push(o);
-    close();save();if(ph)setImg(o.id,ph,()=>{});runRepeats();if(mode==='rep')settingsPage('repeats')};
+    close();save();if(ph)setImg(o.id,ph,()=>{});runRepeats();if(rt)settingsPage(rt)};
 }
 
 
@@ -276,7 +282,7 @@ function applySettings(){
   S.groups.forEach(g=>{const n=document.querySelector('[data-gn="'+g.id+'"]');if(n&&n.value.trim())g.name=n.value.trim()});
   S.books.forEach(b=>{const n=document.querySelector('[data-bn="'+b.id+'"]');if(n&&n.value.trim())b.name=n.value.trim()});
   S.accts.forEach(a=>{const g=k=>document.querySelector('['+k+'="'+a.id+'"]'),n=g('data-n'),t=g('data-t'),k=g('data-k'),l=g('data-l');
-    if(n&&n.value.trim())a.name=n.value.trim();if(t)a.type=t.value;const bs=g('data-bk');if(bs)a.book=bs.value;const gs=g('data-g');if(gs){if(gs.value)a.grp=gs.value;else delete a.grp}if(k){if(k.checked)a.kind='credit';else delete a.kind}
+    if(n&&n.value.trim())a.name=n.value.trim();S.links.forEach(l=>{const s=document.querySelector('[data-sl="'+a.id+'|'+l.id+'"]');if(s){a.shared=a.shared||{};if(s.value)a.shared[l.id]=s.value;else delete a.shared[l.id]}});const bs=g('data-bk');if(bs)a.book=bs.value;const gs=g('data-g');if(gs){if(gs.value)a.grp=gs.value;else delete a.grp}if(k){if(k.checked)a.kind='credit';else delete a.kind}
     if(l){const v=calc(l.value);if(v>0)a.limit=v;else delete a.limit}
     const cb=g('data-cb');if(cb){const v=calc(cb.value);if(!isNaN(v)){a.open=0;a.open=Math.round(((a.kind==='credit'?-v:v)-balOf(a))*100)/100}}});
   S.cats.forEach((c,i)=>{const n=document.querySelector('[data-cn="'+i+'"]'),b=document.querySelector('[data-b="'+i+'"]');if(!n||!b)return;
@@ -298,7 +304,7 @@ function removeCat(i){const c=S.cats[i];if(c==='Other'){msg('Can’t remove','�
 function settings(){
   const na=S.tx.filter(t=>t.rep&&!t.del).length,dk=(document.documentElement.dataset.theme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))==='dark';
   const row=(k,i,t,s)=>`<button class="mi" data-sp="${k}"><span>${i} <b>${t}</b><small class="mut">${s}</small></span><span>›</span></button>`;
-  screen(`<h2>Settings</h2><div class="col" style="margin-top:0">${row('accounts','🏦','Accounts &amp; books',S.accts.length+' accounts · '+S.books.length+' books')}${row('groups','🗂️','Groups',S.useGroups?S.groups.length+' groups · on':'Off')}${row('cats','🏷️','Categories &amp; budgets',S.cats.length+' categories')}${row('repeats','🔁','Repeating entries',na?na+' active':'None')}${row('security','🔒','Security',S.pin?'PIN on':'PIN off')}${row('sync','☁️','Cloud sync',S.sync?'Google Drive on':'Off')}${row('export','📤','Export','Statements &amp; backup file')}${row('data','💾','Data','Import &amp; backup text')}<button class="mi" id="th"><span>${dk?'🌙':'☀️'} <b>Appearance</b><small class="mut">${dk?'Dark':'Light'} mode · tap to switch to ${dk?'light':'dark'}</small></span><span>⇄</span></button><button class="mi" disabled><span>👥 <b>Sharing with a partner</b><small class="mut">Coming with cloud sync</small></span></button></div><div class="acts"><button class="p" id="dn">Close</button></div>`,close);
+  screen(`<h2>Settings</h2><div class="col" style="margin-top:0">${row('accounts','🏦','Accounts &amp; books',S.accts.length+' accounts · '+S.books.length+' books')}${row('groups','🗂️','Groups',S.useGroups?S.groups.length+' groups · on':'Off')}${row('cats','🏷️','Categories &amp; budgets',S.cats.length+' categories')}${row('repeats','🔁','Repeating entries',na?na+' active':'None')}${row('security','🔒','Security',S.pin?'PIN on':'PIN off')}${row('sync','☁️','Cloud sync',S.sync?'Google Drive on':'Off')}${row('export','📤','Export','Statements &amp; backup file')}${row('data','💾','Data','Import &amp; backup text')}<button class="mi" id="th"><span>${dk?'🌙':'☀️'} <b>Appearance</b><small class="mut">${dk?'Dark':'Light'} mode · tap to switch to ${dk?'light':'dark'}</small></span><span>⇄</span></button>${row('partners','👥','Partners',S.links.length?S.links.length+(S.links.length>1?' people':' person'):'Share accounts with someone')}</div><div class="acts"><button class="p" id="dn">Close</button></div>`,close);
   $('dn').onclick=close;
   $('th').onclick=()=>{S.theme=dk?'light':'dark';document.documentElement.dataset.theme=S.theme;save();settings()};
   document.querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>settingsPage(b.dataset.sp));
@@ -320,7 +326,7 @@ function settingsPage(p,id){
     h=`<h2>${esc(a.name)}</h2><label>Name</label><input data-n="${a.id}" value="${esc(a.name)}">
     <label style="margin-top:12px;display:flex;gap:8px;align-items:center"><input type="checkbox" data-k="${a.id}" ${cr?'checked':''} style="width:auto"> Credit card</label>
     <label>Book</label><select data-bk="${a.id}">${S.books.map(b=>`<option value="${b.id}" ${a.book===b.id?'selected':''}>${esc(b.name)}</option>`).join('')}</select>
-    ${S.groups.length?`<label>Group</label><select data-g="${a.id}"><option value="">None</option>${GS().map(g=>`<option value="${g.id}" ${a.grp===g.id?'selected':''}>${esc(g.name)}</option>`).join('')}</select>`:''}<label>Sharing</label><select data-t="${a.id}"><option value="private" ${a.type==='private'?'selected':''}>Private</option><option value="edit" ${a.type==='edit'?'selected':''}>Shared · editable</option><option value="view" ${a.type==='view'?'selected':''}>Shared · view only</option></select><div class="mut">Partner sharing turns on once cloud sync is added.</div>
+    ${S.groups.length?`<label>Group</label><select data-g="${a.id}"><option value="">None</option>${GS().map(g=>`<option value="${g.id}" ${a.grp===g.id?'selected':''}>${esc(g.name)}</option>`).join('')}</select>`:''}${a.recv&&Object.keys(a.recv).length?`<label>Sharing</label><div class="mut">${Object.entries(a.recv).map(([k,m])=>'Shared with you by '+esc((S.links.find(l=>l.id===k)||{}).name||'someone')+' ('+(m==='view'?'view only':'editable')+')').join('<br>')}</div>`:(S.links.filter(l=>l.status==='linked').map(l=>`<label>Share with ${esc(l.name)}</label><select data-sl="${a.id}|${l.id}"><option value="">Private</option><option value="edit" ${(a.shared||{})[l.id]==='edit'?'selected':''}>Shared · editable</option><option value="view" ${(a.shared||{})[l.id]==='view'?'selected':''}>Shared · view only</option></select>`).join('')||'<label>Sharing</label><div class="mut">Private. Link someone under Partners to share accounts.</div>')}
     ${cr?`<label>Credit limit (available credit = limit − owed)</label>${mf(`data-l="${a.id}"`,a.limit||'','Not set')}`:''}
     <label>${cr?'Set amount owed today':'Set balance today'} (leave blank to keep)</label>${mf(`data-cb="${a.id}"`,'',cr?'Amount you owe now, e.g. 200':'Actual balance now')}<div class="mut">Now: ${cr?'you owe '+money(-balOf(a)):money(balOf(a))}</div>
     <div class="acts"><button data-ra="${a.id}">🗑 Remove account</button></div>`;
@@ -330,13 +336,43 @@ function settingsPage(p,id){
     wire=()=>{document.querySelectorAll('[data-rc]').forEach(b=>b.onclick=()=>{applySettings();removeCat(+b.dataset.rc)});
       $('ab').onclick=()=>{applySettings();const n=$('nc').value.trim();if(n&&!S.cats.includes(n)){S.cats.push(n);save()}settingsPage('cats')}};
   }else if(p==='repeats'){
-    h=`<h2>Repeating entries</h2><div class="acts" style="justify-content:flex-start;margin:0 0 12px"><button class="p" id="nr">＋ New repeating entry</button></div>${S.tx.filter(t=>t.rep&&!t.del).map(t=>`<div class="row" style="align-items:center;gap:8px;margin-bottom:8px"><div style="flex:1;min-width:0"><b>${esc(t.mer||(t.tr?'Transfer':t.cat))}</b><div class="mut">${money(t.amt)} · ${FQ[t.rep.freq]} · next ${t.rep.next}</div></div><button data-re="${t.id}">Edit</button><button data-rs="${t.id}">Stop</button></div>`).join('')||'<div class="mut">None yet. Tap an entry and choose “Make repeating”.</div>'}`;
-    wire=()=>{$('nr').onclick=()=>form(null,null,null,'rep');document.querySelectorAll('[data-re]').forEach(b=>b.onclick=()=>form(null,null,S.tx.find(x=>x.id===b.dataset.re),'edit'));
-      document.querySelectorAll('[data-rs]').forEach(b=>b.onclick=()=>{const t=S.tx.find(x=>x.id===b.dataset.rs);if(t){delete t.rep;t.upd=Date.now()}save();settingsPage('repeats')})};
+    const reps=S.tx.filter(t=>t.rep&&!t.del),kind=t=>t.tr?'t':t.exp?'e':'i';
+    const mo=t=>t.amt*({daily:365/12,weekly:52/12,biweekly:26/12,monthly:1,yearly:1/12}[t.rep.freq]||1)*(t.neg?-1:1);
+    const bkOf=t=>{const a=S.accts.find(x=>x.id===(t.tr?t.from:t.acct))||S.accts.find(x=>x.id===t.to);return a?a.book:S.books[0].id};
+    const cap=s=>s[0].toUpperCase()+s.slice(1);
+    const band=(r,k,lab)=>{const l=r.filter(t=>kind(t)===k);if(!l.length)return '';return `<div class="gband"><span style="flex:1">${lab}</span><span>${money(l.reduce((s,t)=>s+mo(t),0))} / month</span></div>`+l.map(t=>`<div class="grow" data-re="${t.id}" style="cursor:pointer"><span>${esc(t.mer||(t.tr?an(t.from)+' → '+an(t.to):t.cat))}<small class="mut" style="display:block">${t.tr&&t.mer?esc(an(t.from)+' → '+an(t.to))+' · ':''}${cap(FQ[t.rep.freq])}${t.rep.freq==='monthly'?'':' · '+money(t.amt)+' each'} · next ${t.rep.next}</small></span><span class="mut">${money(mo(t))}</span><button data-rs="${t.id}" style="padding:4px 8px">Stop</button></div>`).join('')};
+    const sec=b=>{const r=reps.filter(t=>bkOf(t)===b.id);if(!r.length)return '';const net=r.filter(t=>kind(t)==='i').reduce((s,t)=>s+mo(t),0)-r.filter(t=>kind(t)==='e').reduce((s,t)=>s+mo(t),0);return `<div style="font-size:18px;font-weight:700;margin:20px 0 6px">${esc(b.name)}</div><div class="gwrap">${band(r,'i','Income')+band(r,'t','Transfers')+band(r,'e','Expenses')}</div><div class="mut" style="margin-top:6px">Monthly net for ${esc(b.name)}: <b>${money(net)}</b></div>`};
+    h=`<h2>Repeating entries</h2><div class="mut">Amounts are shown per month: weekly, every-2-weeks and yearly entries are converted. Tap an entry to edit it.</div><div class="acts" style="justify-content:flex-start;margin:12px 0 0"><button class="p" id="nr">＋ New repeating entry</button></div>${S.books.map(sec).join('')||'<div class="mut" style="margin-top:16px">None yet. Tap an entry and choose “Make repeating”.</div>'}`;
+    wire=()=>{$('nr').onclick=()=>form(null,null,null,'rep');
+      document.querySelectorAll('[data-re]').forEach(r=>r.onclick=e=>{if(e.target.closest('[data-rs]'))return;form(null,null,S.tx.find(x=>x.id===r.dataset.re),'edit',null,'repeats')});
+      document.querySelectorAll('[data-rs]').forEach(b=>{let armed=0;b.onclick=e=>{e.stopPropagation();if(!armed){armed=1;b.textContent='Sure?';return}const t=S.tx.find(x=>x.id===b.dataset.rs);if(t){delete t.rep;t.upd=Date.now()}save();settingsPage('repeats')}})};
+
   }else if(p==='security'){
     h=`<h2>Security</h2><label>PIN lock</label><div class="mut">${S.pin?'A PIN is set. Enter a new one to change it.':'No PIN is set.'}</div><div class="row" style="gap:8px;margin-top:6px"><input id="pn" type="password" inputmode="numeric" placeholder="${S.pin?'New PIN':'Choose a PIN (4+ digits)'}"><button id="sp">Set</button></div>${S.pin?'<div class="acts"><button id="rp">Remove PIN</button></div>':''}<div class="mut" id="st"></div>`;
     wire=()=>{$('sp').onclick=async()=>{const v=$('pn').value;if(v.length<4){$('st').textContent='PIN needs at least 4 digits.';return}S.pin=await sha(v);save();settingsPage('security')};
       if(S.pin)$('rp').onclick=()=>{S.pin=null;save();settingsPage('security')}};
+  }else if(p==='partners'){
+    h=`<h2>Partners</h2><div class="mut">Share the accounts you choose with someone you trust. Each of you keeps your own full copy, and everything is encrypted before it leaves your device.</div>${S.sync?'':'<div class="note">Connect Google Drive under Cloud sync first.</div>'}${API_KEY?'':'<div class="note">Partner sharing needs one more Google setup step (an API key).</div>'}<label>People</label><div class="col" style="margin-top:0">${S.links.map(l=>`<button class="mi" data-lk="${l.id}"><span><b>${esc(l.name)}</b><small class="mut">${esc(l.email)} · ${l.status==='linked'?'Linked':l.status==='waiting'?'Waiting for them to confirm':(Date.now()>l.exp?'Invitation expired':'Invitation sent')}</small></span><span>›</span></button>`).join('')||'<div class="mut">Nobody yet.</div>'}</div><div class="col"><button class="p" id="pi">Invite someone</button><button id="pj">Join with a code</button></div>`;
+    wire=()=>{document.querySelectorAll('[data-lk]').forEach(b=>b.onclick=()=>settingsPage('link',b.dataset.lk));$('pi').onclick=()=>settingsPage('invite');$('pj').onclick=()=>settingsPage('join')};
+  }else if(p==='invite'){
+    h=`<h2>Invite someone</h2><div class="mut">Enter their name and the Google email they use. You’ll get a one-time code to give them in person or by text. Nothing is shared until you both confirm.</div><label>Name</label><input id="pn" placeholder="e.g. Maria"><label>Their Google email</label><input id="pe" type="email" placeholder="name@gmail.com"><div class="col"><button class="p" id="pgo">Create invite code</button></div><div class="mut" id="pst"></div>`;
+    wire=()=>{$('pgo').onclick=async()=>{$('pst').textContent='Creating…';try{await newInvite($('pn').value,$('pe').value);settingsPage('link',S.links[S.links.length-1].id)}catch(e){$('pst').textContent='⚠️ '+(typeof e==='string'?e:(e&&e.message)||'Something went wrong')}}};
+  }else if(p==='join'){
+    h=`<h2>Join with a code</h2><div class="mut">Paste the code you were given. You must be signed in to Google with the email they typed.</div><label>Their name (optional)</label><input id="jn" placeholder="e.g. Carlos"><label>Code</label><input id="jc" placeholder="Paste the code here" autocomplete="off"><div class="col"><button class="p" id="jgo">Join</button></div><div class="mut" id="pst"></div>`;
+    wire=()=>{$('jgo').onclick=async()=>{$('pst').textContent='Checking…';try{await joinWith($('jc').value,$('jn').value);settingsPage('link',S.links[S.links.length-1].id)}catch(e){$('pst').textContent='⚠️ '+(typeof e==='string'?e:(e&&e.message)||'Something went wrong')}}};
+  }else if(p==='link'){
+    const l=S.links.find(x=>x.id===id);if(!l)return settingsPage('partners');
+    const rc=l.mine+'.'+(l.mineRk||'-'),mins=Math.max(0,Math.ceil((l.exp-Date.now())/60000)),exp=l.status==='invited'&&Date.now()>l.exp;
+    const box=v=>`<div class="row" style="gap:8px"><input id="cc" readonly value="${esc(v)}"><button id="cp">Copy</button></div>`;
+    h=`<h2>${esc(l.name)}</h2><div class="mut">${esc(l.email)}</div>${linkErr[l.id]?`<div class="note">⚠️ ${esc(linkErr[l.id])}</div>`:''}
+    ${l.status==='invited'?(exp?'<div class="note">This invitation expired. Cancel it and create a new one.</div>':`<label>Step 1 · Give them this code</label><div class="mut">It works for ${mins} more minute${mins===1?'':'s'} and only for ${esc(l.email)}.</div>${box(l.code||'')}<label>Step 2 · Paste the reply code they send back</label><input id="rc" placeholder="Reply code" autocomplete="off"><div class="col"><button class="p" id="rg">Finish linking</button></div>`):''}
+    ${l.status==='waiting'?`<label>Send this reply code back to ${esc(l.name)}</label><div class="mut">They paste it to finish linking. Nothing is shared until they do.</div>${box(rc)}`:''}
+    ${l.status==='linked'?`<div class="note">✓ Linked. To share an account, open it under Accounts &amp; books and choose how to share it with ${esc(l.name)}.</div>`:''}
+    <div class="mut" id="pst"></div><div class="acts"><button id="pu">${l.status==='linked'?'Unlink':'Cancel'}</button></div>`;
+    wire=()=>{
+      if($('cp'))$('cp').onclick=()=>{const i=$('cc');i.select();try{navigator.clipboard.writeText(i.value)}catch(e){document.execCommand('copy')}$('pst').textContent='Copied.'};
+      if($('rg'))$('rg').onclick=async()=>{$('pst').textContent='Checking…';try{await finishLink(l,$('rc').value);settingsPage('link',id)}catch(e){$('pst').textContent='⚠️ '+(typeof e==='string'?e:(e&&e.message)||'Something went wrong')}};
+      let armed=0;$('pu').onclick=async()=>{if(!armed){armed=1;$('pu').textContent=l.status==='linked'?'Tap again to unlink (your data stays)':'Tap again to cancel';return}await unlink(l);settingsPage('partners')}};
   }else if(p==='sync'){
     const ok=location.origin===ORIGIN;
     h=`<h2>Cloud sync</h2>${ok?'':`<div class="note">Cloud sync only works on <b>${ORIGIN}/ledgerly-app/</b>. You’re on ${esc(location.origin)}.</div>`}<div class="mut">Your data is kept in a hidden app-only folder in your own Google Drive. Ledgerly can’t see your other files, and nothing goes through any other server. Receipt photos aren’t synced.</div><div class="mut" style="margin-top:8px">Status: ${syncErr?'⚠️ '+esc(syncErr):S.sync?(S.last?'✓ Last synced '+esc(new Date(S.last).toLocaleString()):'Connected'):'Not connected'}</div><div class="col">${S.sync?'<button class="p" id="sn">Sync now</button><button id="sd">Disconnect</button>':`<button class="p" id="sc" ${ok?'':'disabled'}>Connect Google Drive</button>`}</div>`;
@@ -469,7 +505,7 @@ function breakdown(k){
   document.querySelectorAll('[data-bkm]').forEach(b=>b.onclick=()=>{const [y,m]=mon.split('-').map(Number),d=new Date(y,m-1+(+b.dataset.bkm),1);mon=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');render();breakdown(k)});
 }
 // ---- cloud sync (Google Drive hidden app folder)
-const CID='96272244243-kg88gb9nk0q73t0ivpdrt5roslamddqv.apps.googleusercontent.com',ORIGIN='https://yanielmd0712-bot.github.io',SCOPE='https://www.googleapis.com/auth/drive.appdata';
+const CID='96272244243-kg88gb9nk0q73t0ivpdrt5roslamddqv.apps.googleusercontent.com',ORIGIN='https://yanielmd0712-bot.github.io',SCOPE='https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email';
 let tok=null,tokExp=0,tc=null,pend=null,syncing=false,syncErr='',qt;
 const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const hs=s=>{let x=5381;for(let i=0;i<s.length;i++)x=(x*33^s.charCodeAt(i))>>>0;return x.toString(36)};
@@ -478,14 +514,15 @@ const setSy=t=>{const b=$('sync');if(b){b.textContent=t;b.title=syncErr||(S.last
 function toast(m){let t=$('toast');if(!t){t=document.createElement('div');t.id='toast';document.body.appendChild(t)}t.textContent=m;t.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>{t.style.display='none'},3200)}
 function stamp(){
   const first=S.sh===undefined,now=Date.now(),st=o=>{const x=hh(o);if(o.h===undefined){o.h=x;if(!o.upd)o.upd=now}else if(o.h!==x){o.h=x;o.upd=now}};
-  S.tx.forEach(o=>st(o));S.accts.forEach(o=>st(o));S.books.forEach(o=>st(o));S.groups.forEach(o=>st(o));
+  S.tx.forEach(o=>st(o));S.accts.forEach(o=>st(o));S.books.forEach(o=>st(o));S.groups.forEach(o=>st(o));S.links.forEach(o=>st(o));
+  S.accts.forEach(a=>{const x=hs(JSON.stringify([a.name,a.open,a.kind||'',a.limit||0]));if(a.sh2===undefined){a.sh2=x;if(!a.sup)a.sup=now}else if(a.sh2!==x){a.sh2=x;a.sup=now}});
   const sh=hs(JSON.stringify([S.cats,S.budgets,!!S.useGroups]));
   if(first){S.sh=sh;S.sver=(S.tx.length||Object.keys(S.budgets).length)?now:0}else if(sh!==S.sh){S.sh=sh;S.sver=now}
 }
 function mergeIn(r){
   const g=S.gone=S.gone||{};Object.entries(r.gone||{}).forEach(([k,v])=>{if(v>(g[k]||0))g[k]=v});
   const un=(a,b)=>{const m=new Map(a.map(x=>[x.id,x]));(b||[]).forEach(x=>{const o=m.get(x.id);if(!o||(x.upd||0)>(o.upd||0))m.set(x.id,x)});return [...m.values()]};
-  S.tx=un(S.tx,r.tx);S.accts=un(S.accts,r.accts).filter(a=>!g[a.id]);S.books=un(S.books,r.books).filter(b=>!g[b.id]);S.groups=un(S.groups||[],r.groups).filter(b=>!g[b.id]);
+  S.tx=un(S.tx,r.tx);S.accts=un(S.accts,r.accts).filter(a=>!g[a.id]);S.books=un(S.books,r.books).filter(b=>!g[b.id]);S.groups=un(S.groups||[],r.groups).filter(b=>!g[b.id]);S.links=un(S.links||[],r.links).filter(b=>!g[b.id]);
   if((r.sver||0)>(S.sver||0)&&r.cats){S.cats=r.cats;S.budgets=r.budgets||{};S.useGroups=!!r.useGroups;S.sver=r.sver;S.sh=hs(JSON.stringify([S.cats,S.budgets,!!S.useGroups]))}
 }
 function fixUp(){
@@ -513,7 +550,8 @@ async function syncNow(interactive){
     const q=await(await dr('drive/v3/files?spaces=appDataFolder&fields=files(id,name)&pageSize=100')).json(),mine='ledgerly-'+S.dev+'.json';let myId=null;
     for(const f of q.files){if(f.name===mine){myId=f.id;continue}if(!/^ledgerly-.+\.json$/.test(f.name))continue;mergeIn(await(await dr('drive/v3/files/'+f.id+'?alt=media')).json())}
     fixUp();
-    const body=JSON.stringify({v:1,tx:S.tx,accts:S.accts,books:S.books,groups:S.groups,useGroups:!!S.useGroups,cats:S.cats,budgets:S.budgets,sver:S.sver,gone:S.gone||{}});
+    if(S.links.length)await partnerSync();
+    const body=JSON.stringify({v:1,tx:S.tx,accts:S.accts,books:S.books,groups:S.groups,links:S.links,useGroups:!!S.useGroups,cats:S.cats,budgets:S.budgets,sver:S.sver,gone:S.gone||{}});
     if(myId)await dr('upload/drive/v3/files/'+myId+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json'},body});
     else{const b='lgb'+Date.now();await dr('upload/drive/v3/files?uploadType=multipart',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body:`--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({name:mine,parents:['appDataFolder']})}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${b}--`})}
     S.last=Date.now();syncErr='';
@@ -580,6 +618,75 @@ function buildStatement(sel,from,tt){
   const cats=[['Income by category','Amount'],...srt(ic),[],['Expenses by category','Amount'],...srt(ec)];
   return {summary,rows,cats,file:('Statement_'+lab+'_'+(from||'start')+'_to_'+(tt||today())).replace(/[^\w.-]+/g,'_')}
 }
+// ---- partners: encrypted per-person files, linked by a one-time code
+let API_KEY='AIzaSyBgMI2tSyL6UmE-Vw31htN6fQ01YBXjSc0';const linkErr={};
+const ALPHA='ABCDEFGHJKMNPQRSTUVWXYZ23456789',pw=n=>[...crypto.getRandomValues(new Uint8Array(n))].map(x=>ALPHA[x%ALPHA.length]).join(''),rnd=n=>crypto.getRandomValues(new Uint8Array(n));
+const b64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)},ub=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const ck=(k,u)=>crypto.subtle.importKey('raw',ub(k),'AES-GCM',false,u);
+async function enc(k,o){const iv=rnd(12),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},await ck(k,['encrypt']),new TextEncoder().encode(JSON.stringify(o))));return JSON.stringify({v:1,iv:b64(iv),ct:b64(ct)})}
+async function dec(k,t){const j=JSON.parse(t);return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:ub(j.iv)},await ck(k,['decrypt']),ub(j.ct))))}
+async function pbk(s,salt){const m=await crypto.subtle.importKey('raw',new TextEncoder().encode(s),'PBKDF2',false,['deriveBits']);return b64(new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt,iterations:150000},m,256)))}
+async function encInv(s,o){const salt=rnd(16),j=JSON.parse(await enc(await pbk(s,salt),o));j.salt=b64(salt);return JSON.stringify(j)}
+async function decInv(s,t){const j=JSON.parse(t);return dec(await pbk(s,ub(j.salt)),t)}
+async function mkFile(name,body,pub){const b='lgb'+Date.now()+Math.floor(Math.random()*1e6);
+  const r=await dr('upload/drive/v3/files?uploadType=multipart&fields=id,resourceKey',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body:`--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({name})}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${b}--`}),f=await r.json();
+  if(pub)await dr('drive/v3/files/'+f.id+'/permissions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:'reader',type:'anyone'})});
+  return {id:f.id,rk:f.resourceKey||''}}
+const putFile=(id,body)=>dr('upload/drive/v3/files/'+id+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json'},body});
+const delFile=id=>dr('drive/v3/files/'+id,{method:'DELETE'}).catch(()=>{});
+async function getPub(id,rk){if(!API_KEY)throw 'Partner sharing needs one more setup step (an API key).';const r=await fetch('https://www.googleapis.com/drive/v3/files/'+id+'?alt=media&key='+API_KEY,{headers:rk?{'X-Goog-Drive-Resource-Keys':id+'/'+rk}:{}});if(!r.ok)throw new Error('Could not read the shared file ('+r.status+')');return r.text()}
+async function myEmail(){const r=await dr('oauth2/v3/userinfo');return ((await r.json()).email||'').toLowerCase()}
+async function newInvite(name,email){
+  email=String(email).trim().toLowerCase();if(!/^\S+@\S+\.\S+$/.test(email))throw 'Enter a valid email address.';
+  await getToken(true);const me=await myEmail(),K=b64(rnd(32)),secret=pw(10),exp=Date.now()+600000;
+  const share=await mkFile('ledgerly-share-'+uid()+'.json',await enc(K,{v:1,email:me,ack:false,acc:[],tx:[]}),true);
+  const inv=await mkFile('ledgerly-invite-'+uid()+'.json',await encInv(secret,{v:1,aEmail:me,bEmail:email,K,aFile:share.id,aRk:share.rk,exp}),true);
+  S.me=me;S.links.push({id:'l'+uid(),name:String(name).trim()||email,email,key:K,mine:share.id,mineRk:share.rk,theirs:'',theirsRk:'',status:'invited',inv:inv.id,exp,code:inv.id+'.'+(inv.rk||'-')+'.'+secret,upd:Date.now()});save()}
+async function joinWith(code,name){
+  const [id,rk,secret]=String(code).trim().split('.');if(!id||!secret)throw 'That code doesn’t look right.';
+  await getToken(true);const me=await myEmail();let inv;
+  try{inv=await decInv(secret,await getPub(id,rk==='-'?'':rk))}catch(e){throw typeof e==='string'?e:'That code didn’t work. Check it and try again.'}
+  if(Date.now()>inv.exp)throw 'This code has expired. Ask for a new one.';
+  if(inv.bEmail!==me)throw 'This invite is for '+inv.bEmail+'. You’re signed in as '+me+'.';
+  const mine=await mkFile('ledgerly-share-'+uid()+'.json',await enc(inv.K,{v:1,email:me,ack:false,acc:[],tx:[]}),true);
+  S.me=me;S.links.push({id:'l'+uid(),name:String(name||'').trim()||inv.aEmail,email:inv.aEmail,key:inv.K,mine:mine.id,mineRk:mine.rk,theirs:inv.aFile,theirsRk:inv.aRk,status:'waiting',upd:Date.now()});save()}
+async function finishLink(L,reply){
+  const [id,rk]=String(reply).trim().split('.');if(!id)throw 'That reply code doesn’t look right.';
+  await getToken(true);let j;
+  try{j=await dec(L.key,await getPub(id,rk==='-'?'':rk))}catch(e){throw typeof e==='string'?e:'That reply code didn’t work.'}
+  if((j.email||'')!==L.email)throw 'The reply came from '+j.email+', not '+L.email+'.';
+  Object.assign(L,{theirs:id,theirsRk:rk==='-'?'':rk,status:'linked',upd:Date.now()});
+  if(L.inv){await delFile(L.inv);L.inv='';L.code=''}
+  save();await syncNow(true)}
+async function unlink(L){
+  try{await getToken(true);if(L.mine)await delFile(L.mine);if(L.inv)await delFile(L.inv)}catch(e){}
+  S.accts.forEach(a=>{if(a.shared)delete a.shared[L.id];if(a.recv)delete a.recv[L.id]});
+  (S.gone=S.gone||{})[L.id]=Date.now();S.links=S.links.filter(x=>x.id!==L.id);save()}
+function buildFor(L){
+  const mode=a=>(a.shared&&a.shared[L.id])||(a.recv&&a.recv[L.id]==='edit'?'edit':null),g=S.gone||{};
+  const as=S.accts.filter(a=>mode(a)&&!g[a.id]),ids=new Set(as.map(a=>a.id)),tx=[];
+  const strip=t=>{const c=Object.assign({},t);['img','ext','rep','h'].forEach(k=>delete c[k]);return c};
+  S.tx.forEach(t=>{if(t.tr){const f=ids.has(t.from),o=ids.has(t.to);if(!f&&!o)return;const c=strip(t);if(!f)c.from='ext';if(!o)c.to='ext';tx.push(c)}else if(ids.has(t.acct))tx.push(strip(t))});
+  return {v:1,email:S.me||'',ack:L.status==='linked',acc:as.map(a=>({id:a.id,name:a.name,open:a.open,kind:a.kind||'',limit:a.limit==null?null:a.limit,mode:mode(a),sup:a.sup||0})),tx}}
+function mergeFor(L,j){
+  const g=S.gone||{};
+  (j.acc||[]).forEach(r=>{if(g[r.id])return;let a=S.accts.find(x=>x.id===r.id);
+    const apply=(a)=>{a.name=r.name;a.open=r.open;if(r.kind)a.kind=r.kind;else delete a.kind;if(r.limit!=null)a.limit=r.limit;else delete a.limit;a.sup=r.sup;a.sh2=hs(JSON.stringify([a.name,a.open,a.kind||'',a.limit||0]))};
+    if(!a){a={id:r.id,type:'private',book:S.books[0].id,recv:{[L.id]:r.mode}};apply(a);S.accts.push(a);return}
+    const own=a.shared&&a.shared[L.id],rv=a.recv&&a.recv[L.id];
+    if(rv){if((r.sup||0)>(a.sup||0))apply(a);a.recv[L.id]=r.mode}else if(own==='edit'&&r.mode==='edit'&&(r.sup||0)>(a.sup||0))apply(a)});
+  const ok=id=>{const a=S.accts.find(x=>x.id===id);return !!a&&!!((a.recv&&a.recv[L.id])||(a.shared&&a.shared[L.id]==='edit'))};
+  (j.tx||[]).forEach(r=>{if(!(r.tr?(ok(r.from)||ok(r.to)):ok(r.acct)))return;
+    const i=S.tx.findIndex(x=>x.id===r.id),o=S.tx[i];
+    if(!o){r.h=hh(r);S.tx.push(r);return}
+    if((r.upd||0)<=(o.upd||0))return;
+    if(o.tr&&(r.from==='ext'||r.to==='ext')){['amt','date','mer','note','del','upd'].forEach(k=>{if(r[k]===undefined)delete o[k];else o[k]=r[k]});o.h=hh(o)}
+    else{const n=Object.assign({},r);if(o.img)n.img=o.img;n.h=hh(n);S.tx[i]=n}})}
+async function partnerSync(){
+  for(const L of S.links){
+    if(L.status==='invited'){if(Date.now()>L.exp&&L.inv){await delFile(L.inv);L.inv='';L.code=''}continue}
+    try{const j=await dec(L.key,await getPub(L.theirs,L.theirsRk));if(L.status==='waiting'&&j.ack){L.status='linked';L.upd=Date.now()}if(L.status==='linked')mergeFor(L,j);linkErr[L.id]=''}catch(e){linkErr[L.id]=typeof e==='string'?e:(e&&e.message)||'Sync problem'}
+    try{await putFile(L.mine,await enc(L.key,L.status==='linked'?buildFor(L):{v:1,email:S.me||'',ack:false,acc:[],tx:[]}))}catch(e){linkErr[L.id]=linkErr[L.id]||'Could not publish your side'}}}
 // ---- start (with optional PIN lock)
 function start(){runRepeats();render();if(!S.asked)welcome()}
 if(S.pin){modal(`<h2>Enter PIN</h2><input id="lk" type="password" inputmode="numeric" autofocus><div class="mut" id="le"></div><div class="acts"><button class="p" id="ul">Unlock</button></div>`);
