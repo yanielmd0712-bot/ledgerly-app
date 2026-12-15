@@ -59,12 +59,14 @@ button:disabled{opacity:.4;cursor:default}
 label{display:block;margin:10px 0 4px;font-size:14px;color:var(--mut)}
 input,select,textarea{width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx)}
 .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+#rcn{display:none;width:calc(100% - 24px);margin:6px 12px 0;padding:9px 12px;border:0;border-radius:10px;background:#1d4ed8;color:#fff;font-weight:600;font-size:14px;text-align:center}
 .note{background:var(--bg);border-radius:8px;padding:10px;margin-bottom:8px;font-size:14px}
 .chips{display:flex;gap:8px;overflow-x:auto;margin-bottom:10px}.chips button{white-space:nowrap;text-align:left}
 </style>
 </head>
 <body>
 <header><h1>Ledgerly</h1><div id="bkt" class="seg"></div><div style="display:flex;gap:8px"><button id="sync" aria-label="Cloud sync">☁</button><button id="gear" aria-label="Settings">⚙</button></div></header>
+<button id="rcn" style="display:none"></button>
 <div id="pick"></div>
 <main><section id="stats"></section><section id="accts"></section><section id="list"></section></main>
 <button id="fab" class="p">+ Add</button>
@@ -103,7 +105,7 @@ const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}render
 const $=id=>document.getElementById(id);
 const money=v=>'$'+Number(v).toFixed(2);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const today=()=>new Date().toISOString().slice(0,10);
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 function modal(html){$('box').innerHTML=html;$('modal').classList.add('on')}
 function close(){const m=$('modal');if(m.classList.contains('on')){m.classList.remove('on')}else{$('sc').classList.remove('on');$('scb').innerHTML='';screen.k=null}}
 function screen(html,back,label,right,key){
@@ -566,12 +568,10 @@ async function syncNow(interactive){
 }
 function queueSync(){if(!S.sync)return;if(syncing){again=true;return}if(!tokOk()){setSy('☁•');banner();return}clearTimeout(qt);qt=setTimeout(()=>syncNow(false),4000)}
 const linked=()=>S.sync&&S.links.some(l=>l.status==='linked'||l.status==='waiting');
-function banner(){let b=$('rcn');const need=S.sync&&!tokOk()&&(S.links.length>0||S.last);
-  if(!need){if(b)b.style.display='none';return}
-  if(!b){b=document.createElement('button');b.id='rcn';b.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:60;padding:10px 16px;border-radius:999px;border:0;background:#1d4ed8;color:#fff;font:600 14px system-ui;box-shadow:0 4px 14px rgba(0,0,0,.3)';b.onclick=()=>syncNow(true);document.body.appendChild(b)}
-  b.textContent=S.links.length?'☁ Tap to refresh shared accounts':'☁ Tap to sync';b.style.display='block'}
-setInterval(()=>{if(document.hidden)return;banner();if(linked()&&tokOk()&&!syncing)syncNow(false)},20000);
-let lastTry=0;document.addEventListener('pointerdown',()=>{if(!S.sync||tokOk()||syncing||Date.now()-lastTry<90000)return;lastTry=Date.now();syncNow(false)},true);
+function banner(){const b=$('rcn');if(!b)return;const need=S.sync&&!tokOk()&&(S.links.length>0||S.last);
+  if(!need){b.style.display='none';return}
+  b.onclick=()=>syncNow(true);b.textContent=S.links.length?'☁ Sync paused · tap to refresh shared accounts':'☁ Sync paused · tap to reconnect';b.style.display='block'}
+setInterval(()=>{if(document.hidden)return;if(S.sync&&tok&&tokExp-Date.now()<300000&&!syncing&&!window.__rf){window.__rf=1;getToken(false).catch(()=>{}).finally(()=>{window.__rf=0})}banner();if(linked()&&tokOk()&&!syncing)syncNow(false)},20000);
 $('sync').onclick=()=>{if(S.sync)syncNow(true);else settingsPage('sync')};
 window.addEventListener('load',()=>{if(S.sync){syncNow(false);setTimeout(banner,1500)}});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.sync){if(tokOk())syncNow(false);else banner()}});
