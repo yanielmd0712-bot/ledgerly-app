@@ -457,7 +457,8 @@ function settingsPage(p,id){
         b.disabled=true;$('wst').textContent='Erasing…';try{await wipeAll(cloud)}catch(e){$('wst').textContent='⚠️ '+(typeof e==='string'?e:(e&&e.message)||'Could not finish')+' Nothing was erased on this device.';b.disabled=false}}};
       $('dgb').onclick=async()=>{const lk=S.links.map(l=>{const g=lgOf(l);return {status:l.status,seq:g.seq,b:g.b,rseq:g.rseq,gen:String(g.gen||'').slice(-4),rgen:String(g.rgen||'').slice(-4),pend:!!g.dirty,evs:(g.ev||[]).length,err:linkErr[l.id]||''}});
         let d=[];try{d=JSON.parse(localStorage.getItem('lgdiag')||'[]')}catch(e){}
-        const tx='Ledgerly '+BUILD+' | token '+(tokOk()?'ok':'none')+' | sync '+(S.sync?'on':'off')+' | last '+(S.last?new Date(S.last).toISOString():'-')+'\n'+JSON.stringify(lk)+'\n'+d.slice(-60).map(x=>new Date(x.t).toISOString().slice(11,19)+' '+x.y+' '+x.m).join('\n');
+        const tl=S.links.filter(l=>l.theirs).map(l=>'partner file test: https://www.googleapis.com/drive/v3/files/'+l.theirs+'?alt=media&key='+API_KEY+(l.theirsRk?' (resource key '+l.theirsRk+')':'')).join('\n');
+        const tx='Ledgerly '+BUILD+' | token '+(tokOk()?'ok':'none')+' | sync '+(S.sync?'on':'off')+' | last '+(S.last?new Date(S.last).toISOString():'-')+'\n'+JSON.stringify(lk)+'\n'+tl+'\n'+d.slice(-60).map(x=>new Date(x.t).toISOString().slice(11,19)+' '+x.y+' '+x.m).join('\n');
         try{await navigator.clipboard.writeText(tx);$('dgs').textContent='Copied. Paste it into the chat.'}catch(e){$('dgs').textContent='Could not copy.';const ta=document.createElement('textarea');ta.value=tx;ta.rows=8;$('dgs').appendChild(ta)}};
       arm('wl','Erase this device and start over',false);arm('wc','Erase this device AND my Google Drive copy',true)};
   }
@@ -679,14 +680,28 @@ async function mkFile(name,body,pub){const b='lgb'+Date.now()+Math.floor(Math.ra
   return {id:f.id,rk:f.resourceKey||''}}
 const putFile=(id,body)=>dr('upload/drive/v3/files/'+id+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json'},body});
 const delFile=id=>dr('drive/v3/files/'+id,{method:'DELETE'}).catch(()=>{});
-async function getPub(id,rk){if(!API_KEY)throw 'Partner sharing needs one more setup step (an API key).';const r=await fx('https://www.googleapis.com/drive/v3/files/'+id+'?alt=media&key='+API_KEY+'&_='+Date.now(),{cache:'no-store',headers:rk?{'X-Goog-Drive-Resource-Keys':id+'/'+rk}:{}});if(!r.ok)throw new Error('Could not read the shared file ('+r.status+')');return r.text()}
+async function getPub(id,rk){
+  if(!API_KEY)throw 'Partner sharing needs one more setup step (an API key).';
+  const hd=rk?{'X-Goog-Drive-Resource-Keys':id+'/'+rk}:{},base='https://www.googleapis.com/drive/v3/files/'+id+'?alt=media&key='+API_KEY,st=e=>/Could not read the shared file/.test((e&&e.message)||'');
+  try{const r=await fx(base+'&_='+Date.now(),{cache:'no-store',headers:hd});if(!r.ok)throw new Error('Could not read the shared file ('+r.status+')');return await r.text()}
+  catch(e){
+    if(st(e))throw e;
+    try{const r=await fx(base,{headers:hd});if(!r.ok)throw new Error('Could not read the shared file ('+r.status+')');dg('read','plain request worked after a failed one');return await r.text()}
+    catch(e2){if(st(e2))throw e2;await probeNet(base);throw e}}}
+async function probeNet(u){
+  if(probeNet.t&&Date.now()-probeNet.t<120000)return;probeNet.t=Date.now();
+  try{const r=await fx(u,{mode:'no-cors'},15000);dg('probe',r.type==='opaque'?'Google answered but the page blocks reading it (usually a download limit or block page)':'answered, type '+r.type)}
+  catch(x){dg('probe','no answer at all (network): '+((x&&x.message)||x))}}
 const verSeen={};
 // Reads a partner's file, using Drive's file metadata (always fresh) to tell when the content has really changed and to detect stale cached copies.
+readFresh.t={};
 async function readFresh(id,rk,last){
   const hd=rk?{'X-Goog-Drive-Resource-Keys':id+'/'+rk}:{};
   const getMeta=async()=>{try{const m=await fx('https://www.googleapis.com/drive/v3/files/'+id+'?fields=version,size&key='+API_KEY+'&_='+Date.now(),{cache:'no-store',headers:hd});if(m.ok){const o=await m.json();return o&&o.version&&o.size!==undefined?o:null}dg('meta','status '+m.status)}catch(e){dg('meta',(e&&e.message)||e)}return null};
   let meta=await getMeta(),t=null;
   if(meta&&last!==undefined&&meta.version===verSeen[id])return null;
+  if(!meta&&last!==undefined&&Date.now()-(readFresh.t[id]||0)<30000)return null;
+  readFresh.t[id]=Date.now();
   for(let i=0;i<5;i++){
     t=await getPub(id,rk);
     if(!meta)return t;
